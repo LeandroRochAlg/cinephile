@@ -28,7 +28,10 @@ jobs:
           cargo +stable clippy --locked --all-targets -- -D warnings
           cargo +stable test --locked
           cargo +stable build --locked --release
-          $version = & ./target/release/cinephile.exe --version
+          $versionLog = Join-Path $env:RUNNER_TEMP 'cinephile-version.txt'
+          $versionProcess = Start-Process -FilePath (Resolve-Path ./target/release/cinephile.exe) -ArgumentList '--version' -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $versionLog
+          if ($versionProcess.ExitCode -ne 0) { throw 'Could not read the executable version' }
+          $version = (Get-Content -LiteralPath $versionLog -Raw).Trim()
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "Release tag $env:GITHUB_REF_NAME does not match Cargo version $version"
           }
