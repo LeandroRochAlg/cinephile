@@ -61,6 +61,7 @@ const entries = {
   available: ['Update available', 'Atualização disponível'], installing: ['Downloading and verifying the update…', 'Baixando e verificando a atualização…'],
   restarting: ['Restarting Cinephile…', 'Reiniciando o Cinephile…'], failed: ['Update failed', 'A atualização falhou'],
   localAbout: ['Cinephile is a local catalog for your movies, series, and media tracks.', 'O Cinephile é um catálogo local dos seus filmes, séries e faixas de mídia.'],
+  iconsLicense: ['Icon license', 'Licença dos ícones'],
   tmdbCredit: ['This product uses the TMDB API but is not endorsed or certified by TMDB.', 'Este produto usa a API do TMDB, mas não é endossado ou certificado pelo TMDB.'],
   connectivity: ['Could not reach the local Cinephile server.', 'Não foi possível conectar ao servidor local do Cinephile.'],
 };

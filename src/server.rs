@@ -172,6 +172,19 @@ impl App {
         get(|| async { asset("text/css; charset=utf-8", include_str!("../web/app.css")) }),
       )
       .route(
+        "/icons.svg",
+        get(|| async { asset("image/svg+xml", include_str!("../web/icons.svg")) }),
+      )
+      .route(
+        "/icons-LICENSE.txt",
+        get(|| async {
+          asset(
+            "text/plain; charset=utf-8",
+            include_str!("../web/icons-LICENSE.txt"),
+          )
+        }),
+      )
+      .route(
         "/flags/br.png",
         get(|| async { flag(include_bytes!("../web/flags/br.png")) }),
       )

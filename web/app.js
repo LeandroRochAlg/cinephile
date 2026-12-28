@@ -1,4 +1,4 @@
-import { $, api, badge, button, dialog, formatNumber, getTheme, locale, node, options, poster, run, select, setLocale, setTheme, t, toast } from './ui.js';
+import { $, api, badge, button, dialog, formatNumber, getTheme, icon, locale, node, options, poster, run, select, selectControl, setLocale, setTheme, t, toast } from './ui.js';
 import { kinds, sidecarRow, workDialog } from './work.js';
 import { aboutDialog, settingsDialog } from './preferences.js';
 
@@ -45,6 +45,7 @@ function localize() {
 }
 
 function renderNavigation() {
+  const glyphs = { library: 'library', movie: 'film', series: 'series', documentary: 'documentary', documentary_series: 'docuseries', unmatched: 'unmatched' };
   const counts = Object.fromEntries(kinds.map((kind) => [kind, data.works.filter((work) => displayKind(work) === kind).length]));
   $('#navigation').replaceChildren(...['library', ...kinds, 'unmatched'].map((key) => {
     const count = key === 'library' ? data.works.length : key === 'unmatched' ? data.unmatched.length : counts[key];
@@ -54,7 +55,7 @@ function renderNavigation() {
       $('#navigation').querySelector(`[data-category="${key}"]`).focus({ preventScroll: true });
     }, 'side-button');
     item.dataset.category = key;
-    item.append(node('span', '', t(key)), node('span', 'count', formatNumber(count, 0)));
+    item.append(node('span', 'side-label', icon(glyphs[key]), node('span', '', t(key))), node('span', 'count', formatNumber(count, 0)));
     if (category === key) item.setAttribute('aria-current', 'page');
     return item;
   }));
@@ -93,12 +94,12 @@ function renderActivity() {
     if (update.status === 'available') lines.push(button(t('installUpdate'), async () => {
       await api('updates/install', {});
       await poll();
-    }, 'primary'));
+    }, 'primary', 'download'));
   }
   $('#activity').hidden = !lines.length;
   $('#activity').replaceChildren(...lines.map((line) => typeof line === 'string' ? node('span', '', line) : line));
   $('#scan').disabled = status.scanning || !settings.sources.length;
-  $('#scan').textContent = t(status.scanning ? 'scanningAction' : 'scan');
+  $('#scan-label').textContent = t(status.scanning ? 'scanningAction' : 'scan');
 }
 
 function card(work, showing) {
@@ -125,7 +126,7 @@ function card(work, showing) {
 
 function empty(add) {
   return node('div', 'empty', node('h2', '', t(add ? 'addFirst' : 'noResults')),
-    node('p', '', t(add ? 'addFirstCopy' : 'noResultsCopy')), add ? button(t('addFolder'), openSettings, 'primary') : null);
+    node('p', '', t(add ? 'addFirstCopy' : 'noResultsCopy')), add ? button(t('addFolder'), openSettings, 'primary', 'folder') : null);
 }
 
 function matches(work, words) {
@@ -171,7 +172,7 @@ function render() {
   const actions = $('#library-actions');
   actions.replaceChildren();
   if (data.works.length && category !== 'unmatched') {
-    const fill = button(t('fillMetadata'), fillDialog);
+    const fill = button(t('fillMetadata'), fillDialog, '', 'search');
     fill.disabled = !!status.filling || !!status.scanning;
     actions.append(fill);
   }
@@ -200,8 +201,8 @@ function fillDialog() {
     await api('metadata/fill', { provider: provider.value });
     $('#dialog').close();
     await poll();
-  }, 'primary');
-  dialog(t('fillMetadata'), node('div', 'block', node('p', 'muted', t('fillCopy')), node('div', 'cluster', provider, start)));
+  }, 'primary', 'search');
+  dialog(t('fillMetadata'), node('div', 'block', node('p', 'muted', t('fillCopy')), node('div', 'cluster', selectControl(provider), start)));
 }
 
 async function poll() {
@@ -238,8 +239,9 @@ document.addEventListener('click', (event) => {
 $('#search').addEventListener('input', renderResults);
 for (const selector of ['#source-filter', '#quality-filter', '#sort']) $(selector).addEventListener('change', renderResults);
 $('#view-switch').addEventListener('click', (event) => {
-  if (!event.target.dataset.view) return;
-  view = event.target.dataset.view;
+  const control = event.target.closest('[data-view]');
+  if (!control) return;
+  view = control.dataset.view;
   localStorage.setItem('cinephile.view', view);
   renderFilters();
   renderResults();

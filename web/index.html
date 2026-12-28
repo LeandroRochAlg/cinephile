@@ -17,32 +17,35 @@
       <div id="sources"></div>
     </div>
     <div class="sidebar-bottom">
-      <button class="side-button" id="settings" data-i18n="settings">Settings</button>
-      <button class="side-button" id="about" data-i18n="about">About</button>
+      <button class="side-button" id="settings"><span class="side-label"><svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"/></svg><span data-i18n="settings">Settings</span></span></button>
+      <button class="side-button" id="about"><span class="side-label"><svg class="icon" aria-hidden="true"><use href="/icons.svg#info"/></svg><span data-i18n="about">About</span></span></button>
     </div>
   </aside>
   <main>
     <header class="toolbar">
-      <label class="search-box"><span class="search-glyph" aria-hidden="true"></span><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
+      <label class="search-box"><svg class="icon" aria-hidden="true"><use href="/icons.svg#search"/></svg><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
       <div class="toolbar-actions">
         <details id="locale" class="locale-picker">
-          <summary><img id="locale-flag" src="/flags/us.png" width="20" height="14" alt=""><span id="locale-name">English</span><span class="chevron" aria-hidden="true"></span></summary>
+          <summary><img id="locale-flag" src="/flags/us.png" width="20" height="14" alt=""><span id="locale-name">English</span><svg class="icon chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"/></svg></summary>
           <div class="locale-options">
             <button type="button" data-locale="en"><img src="/flags/us.png" width="20" height="14" alt="">English (US)</button>
             <button type="button" data-locale="pt"><img src="/flags/br.png" width="20" height="14" alt="">Português (Brasil)</button>
           </div>
         </details>
-        <button id="scan" data-i18n="scan">Scan folders</button>
+        <button id="scan" class="with-icon"><svg class="icon" aria-hidden="true"><use href="/icons.svg#refresh"/></svg><span id="scan-label" data-i18n="scan">Scan folders</span></button>
       </div>
     </header>
     <div class="content">
       <div class="page-heading"><div><h1 id="page-title">Library</h1><p id="summary"></p></div><div id="library-actions" class="cluster"></div></div>
       <div id="activity" role="status" hidden></div>
       <section class="filter-bar" aria-label="Filters" id="filters">
-        <label><span data-i18n="source">Source</span><select id="source-filter"></select></label>
-        <label><span data-i18n="resolution">Resolution</span><select id="quality-filter"></select></label>
-        <label><span data-i18n="sort">Sort</span><select id="sort"></select></label>
-        <div id="view-switch" class="segmented"><button data-view="list" data-i18n="list">List</button><button data-view="grid" data-i18n="grid">Grid</button></div>
+        <label><span data-i18n="source">Source</span><span class="select-shell"><select id="source-filter"></select><svg class="icon select-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"/></svg></span></label>
+        <label><span data-i18n="resolution">Resolution</span><span class="select-shell"><select id="quality-filter"></select><svg class="icon select-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"/></svg></span></label>
+        <label><span data-i18n="sort">Sort</span><span class="select-shell"><select id="sort"></select><svg class="icon select-chevron" aria-hidden="true"><use href="/icons.svg#chevron-down"/></svg></span></label>
+        <div id="view-switch" class="segmented">
+          <button class="with-icon" data-view="list"><svg class="icon" aria-hidden="true"><use href="/icons.svg#list"/></svg><span data-i18n="list">List</span></button>
+          <button class="with-icon" data-view="grid"><svg class="icon" aria-hidden="true"><use href="/icons.svg#grid"/></svg><span data-i18n="grid">Grid</span></button>
+        </div>
       </section>
       <section id="results" aria-label="Library results"></section>
     </div>

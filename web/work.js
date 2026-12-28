@@ -1,4 +1,4 @@
-import { $, api, badge, basename, button, dialog, episodeLabel, field, formatNumber, input, languageName, link, node, poster, run, select, t, toast } from './ui.js';
+import { $, api, badge, basename, button, dialog, episodeLabel, field, formatNumber, icon, input, languageName, link, node, poster, run, select, t, toast } from './ui.js';
 
 export const kinds = ['movie', 'series', 'documentary', 'documentary_series'];
 export const kindOptions = () => kinds.map((kind) => [kind, t(`${kind}Single`)]);
@@ -89,7 +89,7 @@ function technical(file, sources, originalLanguage, selected, onChange) {
     control.id = `track-tab-${kind}`;
     control.setAttribute('role', 'tab');
     control.setAttribute('aria-controls', panel.id);
-    control.append(node('span', '', t(kind)), node('small', '', String(tracks.length + external.length)));
+    control.append(icon(kind), node('span', '', t(kind)), node('small', '', String(tracks.length + external.length)));
     return { kind, control, tracks, external };
   });
   function show(kind) {
@@ -144,8 +144,8 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
       details?.directors.length ? node('p', '', `${t('directors')} · ${details.directors.join(', ')}`) : null,
       node('div', 'cluster resource-links', details?.letterboxd_url ? link(t('letterboxd'), details.letterboxd_url)
         : link(t('searchLetterboxd'), `https://letterboxd.com/search/${encodeURIComponent(year ? `${title} y:${year}` : title)}/`), dataLink),
-      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refresh, fileSelect.value)),
-        button(t('manualEdit'), () => editDialog(work, details, refresh, fileSelect.value), 'text'))));
+      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refresh, fileSelect.value), '', 'search'),
+        button(t('manualEdit'), () => editDialog(work, details, refresh, fileSelect.value), 'text', 'edit'))));
   const fileBody = node('div', 'block');
   let activeTrack = 'video';
   const showFile = () => {
@@ -155,7 +155,7 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
       const control = button(t(key), async () => {
         await api('play', { id: work.id, path: file.file.path, player });
         toast(t('opened'));
-      }, player === 'vlc' ? 'primary' : '');
+      }, player === 'vlc' ? 'primary' : '', 'play');
       control.disabled = source.available === false || (player !== 'default' && !settings.players[player]);
       if (source.available === false) control.title = t('offline');
       else if (control.disabled) control.title = t('playerUnavailable');
@@ -165,7 +165,7 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
       node('div', 'file-location', node('span', 'filepath', file.file.path), button(t('copyPath'), async () => {
         await navigator.clipboard.writeText(file.file.path);
         toast(t('pathCopied'));
-      }, 'text')),
+      }, 'text', 'copy')),
       technical(file, data.sources, details?.original_language, activeTrack, (kind) => { activeTrack = kind; }));
   };
   fileSelect.addEventListener('change', showFile);

@@ -53,10 +53,25 @@ export function run(action) {
   };
 }
 
-export function button(text, action, classname) {
+export function icon(name, classname = '') {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const element = document.createElementNS(namespace, 'svg');
+  element.setAttribute('class', `icon ${classname}`.trim());
+  element.setAttribute('aria-hidden', 'true');
+  const reference = document.createElementNS(namespace, 'use');
+  reference.setAttribute('href', `/icons.svg#${name}`);
+  element.append(reference);
+  return element;
+}
+
+export function button(text, action, classname, glyph) {
   const element = node('button', classname, text);
   element.type = 'button';
   element.addEventListener('click', run(action));
+  if (glyph) {
+    element.classList.add('with-icon');
+    element.prepend(icon(glyph));
+  }
   return element;
 }
 
@@ -68,11 +83,13 @@ export function options(element, values, selected = element.value) {
 
 export function select(values, selected) { return options(node('select'), values, selected); }
 
+export function selectControl(input) { return node('span', 'select-shell', input, icon('chevron-down', 'select-chevron')); }
+
 export function field(label, input) {
   const caption = node('span', '', label);
   caption.id = `field-label-${++fieldLabelId}`;
   input.setAttribute('aria-labelledby', caption.id);
-  return node('label', 'field', caption, input);
+  return node('label', 'field', caption, input.tagName === 'SELECT' ? selectControl(input) : input);
 }
 
 export function input(value = '', type = 'text') {
@@ -86,7 +103,7 @@ export function link(label, href) {
   let url;
   try { url = new URL(href); } catch { return null; }
   if (url.protocol !== 'https:') return null;
-  const anchor = node('a', '', label);
+  const anchor = node('a', 'with-icon', label, icon('external', 'link-icon'));
   anchor.href = url.href;
   anchor.target = '_blank';
   anchor.rel = 'noopener noreferrer';
@@ -97,7 +114,7 @@ export function dialog(title, ...children) {
   const host = $('#dialog');
   const heading = node('h2', '', title);
   heading.id = 'dialog-title';
-  const close = button('×', () => host.close(), 'text');
+  const close = button('', () => host.close(), 'text', 'close');
   close.setAttribute('aria-label', t('close'));
   $('#dialog-body').replaceChildren(node('div', 'dialog-head', heading, close), ...children);
   if (!host.open) host.showModal();
@@ -120,7 +137,7 @@ export async function api(route, body) {
 export function badge(text, accent = false) { return node('span', accent ? 'badge accent' : 'badge', text); }
 
 export function poster(work, details) {
-  const element = node('div', 'poster', node('span', 'film-glyph'));
+  const element = node('div', 'poster', icon('film', 'film-glyph'));
   element.setAttribute('aria-hidden', 'true');
   const cover = details?.poster_url;
   const local = work.local_cover ? `/api/cover/${encodeURIComponent(work.id)}` : null;

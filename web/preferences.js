@@ -8,7 +8,7 @@ function sourceFields(source, remove) {
   folder.required = true;
   folder.spellcheck = false;
   const row = node('div', 'source-fields', field(t('label'), label), field(t('folder'), folder), field(t('role'), role),
-    button(t('remove'), () => remove(row), 'text'));
+    button(t('remove'), () => remove(row), 'text', 'remove'));
   return { row, read: () => ({ label: label.value, path: folder.value.trim(), role: role.value }) };
 }
 
@@ -36,11 +36,11 @@ export async function settingsDialog(settings, onSaved, onStatus) {
   const check = button(t('checkUpdate'), async () => {
     await api('updates/check', {});
     await onStatus();
-  });
+  }, '', 'refresh');
   const updateText = node('small', 'muted');
   updateText.id = 'settings-update-status';
   const form = node('form', 'block',
-    node('section', 'block', node('h3', '', t('sources')), sourceRows, node('div', 'cluster', button(t('addFolder'), () => add()))),
+    node('section', 'block', node('h3', '', t('sources')), sourceRows, node('div', 'cluster', button(t('addFolder'), () => add(), '', 'add'))),
     node('section', 'block', field(t('theme'), theme)),
     node('section', 'block', node('h3', '', t('tools')), node('p', 'muted', t('toolsCopy')),
       node('div', 'form-grid', field(`ffprobe · ${t('executable')}`, ffprobe), field(`VLC · ${t('executable')}`, vlc), field(`MPC · ${t('executable')}`, mpc))),
@@ -75,5 +75,10 @@ export function aboutDialog(version) {
     node('small', '', `v${version}`), node('div', 'cluster', link('GitHub', 'https://github.com/LeandroRochAlg/cinephile'),
       link('Wikidata', 'https://www.wikidata.org/'), link('Letterboxd', 'https://letterboxd.com/')),
     node('p', 'muted', t('tmdbCredit')), link('TMDB', 'https://www.themoviedb.org/'),
-    node('div', 'cluster', button(t('quit'), () => api('quit', {})))));
+    node('div', 'cluster', button(t('quit'), () => api('quit', {}), '', 'quit'),
+      button(t('iconsLicense'), async () => {
+        const response = await fetch('/icons-LICENSE.txt');
+        if (!response.ok) throw new Error(t('connectivity'));
+        dialog(t('iconsLicense'), node('pre', 'license-copy', await response.text()));
+      }, 'text', 'info'))));
 }
