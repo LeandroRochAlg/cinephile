@@ -58,6 +58,7 @@ const entries = {
   disabled: ['Release updates are unavailable in this build.', 'Atualizações por Releases estão indisponíveis neste build.'],
   idle: ['No update check yet', 'Nenhuma verificação ainda'], checking: ['Checking for updates…', 'Verificando atualizações…'],
   up_to_date: ['Cinephile is up to date', 'O Cinephile está atualizado'], unavailable: ['No accessible published release', 'Nenhuma versão publicada acessível'],
+  rate_limited: ['GitHub’s request limit was reached. Try again later.', 'O GitHub atingiu o limite de consultas. Tente novamente mais tarde.'],
   available: ['Update available', 'Atualização disponível'], installing: ['Downloading and verifying the update…', 'Baixando e verificando a atualização…'],
   restarting: ['Restarting Cinephile…', 'Reiniciando o Cinephile…'], failed: ['Update failed', 'A atualização falhou'],
   localAbout: ['Cinephile is a local catalog for your movies, series, and media tracks.', 'O Cinephile é um catálogo local dos seus filmes, séries e faixas de mídia.'],

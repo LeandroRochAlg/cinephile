@@ -109,6 +109,7 @@ kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: 
 .segmented button { min-height: 29px; padding: 3px 9px; border-color: transparent; background: transparent; color: var(--secondary); font-size: 12px; }
 .segmented button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
 #activity, .notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--secondary); }
+#activity > span, .notice > small { min-width: 0; overflow-wrap: anywhere; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 18px 14px; align-items: start; }
 .list { border-block: 1px solid var(--line); }

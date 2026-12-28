@@ -36,6 +36,7 @@ pub enum Status {
   Checking,
   UpToDate,
   Unavailable,
+  RateLimited,
   Available { version: String },
   Installing,
   Restarting,
@@ -81,6 +82,16 @@ pub async fn check(client: &Client) -> anyhow::Result<(Status, Option<Update>)> 
     .await?;
   if response.status() == StatusCode::NOT_FOUND {
     return Ok((Status::Unavailable, None));
+  }
+  if response.status() == StatusCode::TOO_MANY_REQUESTS
+    || (response.status() == StatusCode::FORBIDDEN
+      && (response
+        .headers()
+        .get("x-ratelimit-remaining")
+        .is_some_and(|value| value == "0")
+        || response.headers().contains_key("retry-after")))
+  {
+    return Ok((Status::RateLimited, None));
   }
   let release: Release = response.error_for_status()?.json().await?;
   let version = Version::parse(
