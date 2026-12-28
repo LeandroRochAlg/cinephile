@@ -139,6 +139,10 @@ impl App {
     }
   }
 
+  pub fn request_shutdown(&self) {
+    self.0.shutdown.notify_one();
+  }
+
   pub fn router(self) -> Router {
     Router::new()
       .route(
@@ -166,6 +170,14 @@ impl App {
       .route(
         "/app.css",
         get(|| async { asset("text/css; charset=utf-8", include_str!("../web/app.css")) }),
+      )
+      .route(
+        "/flags/br.png",
+        get(|| async { flag(include_bytes!("../web/flags/br.png")) }),
+      )
+      .route(
+        "/flags/us.png",
+        get(|| async { flag(include_bytes!("../web/flags/us.png")) }),
       )
       .route(
         "/ui.js",
@@ -198,6 +210,7 @@ impl App {
       .route("/api/status", get(status))
       .route("/api/scan", post(rescan))
       .route("/api/settings", get(settings_view).post(change_settings))
+      .route("/api/quit", post(quit))
       .route("/api/cover/{id}", get(cover))
       .route("/api/play", post(play))
       .route("/api/metadata/search", post(search))
@@ -233,12 +246,31 @@ impl App {
   async fn store_details(
     &self,
     id: String,
-    details: Details,
+    mut details: Details,
     overwrite: bool,
   ) -> anyhow::Result<()> {
+    let snapshot = self.0.snapshot.read().await;
     let mut data = self.0.details.write().await;
-    if !overwrite && data.contains_key(&id) {
-      return Ok(());
+    if !overwrite
+      && let Some(existing) = data.get(&id).or_else(|| {
+        metadata::visible_details(&snapshot.1, &data)
+          .get(id.as_str())
+          .copied()
+      })
+    {
+      let Some(poster) = details.poster_url else {
+        return Ok(());
+      };
+      if existing.poster_url.is_some()
+        || !details
+          .reference
+          .as_ref()
+          .is_some_and(|source| source.provider == Provider::Tmdb)
+      {
+        return Ok(());
+      }
+      details = existing.clone();
+      details.poster_url = Some(poster);
     }
     let mut next = data.clone();
     next.insert(id, details);
@@ -327,6 +359,14 @@ impl App {
 
 async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
   let headers = request.headers();
+  let library_navigation = request.method() == axum::http::Method::GET
+    && request.uri().path() == "/"
+    && headers
+      .get("sec-fetch-mode")
+      .is_some_and(|value| value == "navigate")
+    && headers
+      .get("sec-fetch-dest")
+      .is_some_and(|value| value == "document");
   if headers
     .get(header::HOST)
     .and_then(|value| value.to_str().ok())
@@ -334,9 +374,10 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
     || headers
       .get(header::ORIGIN)
       .is_some_and(|value| value.as_bytes() != app.0.origin.as_bytes())
-    || headers
-      .get("sec-fetch-site")
-      .is_some_and(|value| value == "cross-site")
+    || (!library_navigation
+      && headers
+        .get("sec-fetch-site")
+        .is_some_and(|value| value == "cross-site"))
   {
     return StatusCode::FORBIDDEN.into_response();
   }
@@ -358,6 +399,10 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
 
 fn asset(content_type: &'static str, content: &'static str) -> impl IntoResponse {
   ([(header::CONTENT_TYPE, content_type)], content)
+}
+
+fn flag(content: &'static [u8]) -> impl IntoResponse {
+  ([(header::CONTENT_TYPE, "image/png")], content)
 }
 
 async fn library_data(State(app): State<App>) -> Result<Response> {
@@ -408,6 +453,11 @@ async fn settings_view(State(app): State<App>) -> Json<serde_json::Value> {
     serde_json::json!({"sources": settings.sources, "ffprobe": settings.ffprobe, "vlc": settings.vlc, "mpc": settings.mpc,
         "tmdb_configured": settings.tmdb_token().is_some(), "players": player::availability(&settings), "updates": settings.updates}),
   )
+}
+
+async fn quit(State(app): State<App>, Json(_): Json<serde_json::Value>) -> StatusCode {
+  app.request_shutdown();
+  StatusCode::NO_CONTENT
 }
 
 #[derive(Deserialize)]
@@ -613,14 +663,19 @@ async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<St
         .1
         .works
         .iter()
-        .filter(|work| work.year.is_some() && !visible.contains_key(work.id.as_str()))
-        .map(|work| {
-          (
-            work.id.clone(),
-            work.title.clone(),
-            work.year,
-            work.kind.is_series(),
-          )
+        .filter_map(|work| {
+          let existing = visible.get(work.id.as_str());
+          if existing.is_some()
+            && (req.provider != Provider::Tmdb
+              || work.local_cover
+              || existing.is_some_and(|details| details.poster_url.is_some()))
+          {
+            return None;
+          }
+          let title = existing.map_or(&work.title, |details| &details.title);
+          let year = existing.and_then(|details| details.year).or(work.year)?;
+          let kind = existing.map_or(work.kind, |details| details.kind);
+          Some((work.id.clone(), title.clone(), Some(year), kind.is_series()))
         })
         .collect::<Vec<_>>()
     };
@@ -670,4 +725,77 @@ async fn install_update(
 ) -> Result<StatusCode> {
   app.start_install().await?;
   Ok(StatusCode::ACCEPTED)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn filling_a_missing_poster_preserves_the_existing_title_record() -> anyhow::Result<()> {
+    let data = tempfile::tempdir()?;
+    let app = App::load(data.path().to_path_buf(), "127.0.0.1:8725")?;
+    let id = "movie-local-2004";
+    let current = Details {
+      title: "My edited title".into(),
+      year: Some(2004),
+      kind: library::Kind::Movie,
+      directors: vec!["My research".into()],
+      original_language: None,
+      poster_url: None,
+      letterboxd_url: Some("https://letterboxd.com/film/local/".into()),
+      reference: None,
+    };
+    app.store_details(id.into(), current.clone(), true).await?;
+    let match_from_tmdb = Details {
+      title: "Provider title".into(),
+      poster_url: Some("https://image.tmdb.org/t/p/w500/example.jpg".into()),
+      reference: Some(Reference {
+        provider: Provider::Tmdb,
+        id: "123".into(),
+        series: false,
+      }),
+      ..current.clone()
+    };
+    app.store_details(id.into(), match_from_tmdb, false).await?;
+
+    let stored = app.0.details.read().await;
+    let record = &stored[id];
+    assert_eq!(record.title, current.title);
+    assert_eq!(record.directors, current.directors);
+    assert_eq!(record.letterboxd_url, current.letterboxd_url);
+    assert!(record.poster_url.is_some());
+    Ok(())
+  }
+
+  #[tokio::test]
+  async fn external_links_open_the_home_page_without_exposing_the_catalog() -> anyhow::Result<()> {
+    let data = tempfile::tempdir()?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let host = listener.local_addr()?.to_string();
+    let app = App::load(data.path().to_path_buf(), &host)?;
+    let server = tokio::spawn(async move { axum::serve(listener, app.router()).await });
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let navigate = |path: &str, destination: &str| {
+      client
+        .get(format!("http://{host}{path}"))
+        .header("sec-fetch-site", "cross-site")
+        .header("sec-fetch-mode", "navigate")
+        .header("sec-fetch-dest", destination)
+    };
+    assert_eq!(
+      navigate("/", "document").send().await?.status(),
+      StatusCode::OK
+    );
+    assert_eq!(
+      navigate("/api/library", "document").send().await?.status(),
+      StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+      navigate("/", "iframe").send().await?.status(),
+      StatusCode::FORBIDDEN
+    );
+    server.abort();
+    Ok(())
+  }
 }

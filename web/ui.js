@@ -2,7 +2,9 @@ import { messages } from './i18n.js';
 
 export const $ = (selector) => document.querySelector(selector);
 export let locale = localStorage.getItem('cinephile.locale') || (navigator.language.startsWith('pt') ? 'pt' : 'en');
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let toastTimer;
+let fieldLabelId = 0;
 
 export function setLocale(value) {
   locale = value in messages ? value : 'en';
@@ -11,6 +13,23 @@ export function setLocale(value) {
 }
 
 export function t(key) { return messages[locale]?.[key] ?? messages.en[key] ?? key; }
+
+export function getTheme() {
+  const saved = localStorage.getItem('cinephile.theme');
+  return saved === 'dark' || saved === 'light' ? saved : 'system';
+}
+
+function applyTheme(mode) {
+  document.documentElement.dataset.theme = mode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : mode;
+  window.ipc?.postMessage(`theme:${mode}`);
+}
+
+export function setTheme(mode) {
+  localStorage.setItem('cinephile.theme', mode);
+  applyTheme(mode);
+}
+
+systemTheme.addEventListener('change', () => applyTheme(getTheme()));
 
 export function node(tag, classname, ...children) {
   const element = document.createElement(tag);
@@ -49,7 +68,12 @@ export function options(element, values, selected = element.value) {
 
 export function select(values, selected) { return options(node('select'), values, selected); }
 
-export function field(label, input) { return node('label', 'field', node('span', '', label), input); }
+export function field(label, input) {
+  const caption = node('span', '', label);
+  caption.id = `field-label-${++fieldLabelId}`;
+  input.setAttribute('aria-labelledby', caption.id);
+  return node('label', 'field', caption, input);
+}
 
 export function input(value = '', type = 'text') {
   const element = node('input');

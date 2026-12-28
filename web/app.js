@@ -1,4 +1,4 @@
-import { $, api, badge, button, dialog, formatNumber, locale, node, options, poster, run, select, setLocale, t, toast } from './ui.js';
+import { $, api, badge, button, dialog, formatNumber, getTheme, locale, node, options, poster, run, select, setLocale, setTheme, t, toast } from './ui.js';
 import { kinds, sidecarRow, workDialog } from './work.js';
 import { aboutDialog, settingsDialog } from './preferences.js';
 
@@ -31,8 +31,14 @@ function localize() {
     element.placeholder = label;
     element.setAttribute('aria-label', label);
   });
-  $('#locale').value = locale;
-  $('#locale').setAttribute('aria-label', t('locale'));
+  const brazilian = locale === 'pt';
+  const language = brazilian ? 'Português' : 'English';
+  $('#locale-flag').src = brazilian ? '/flags/br.png' : '/flags/us.png';
+  $('#locale-name').textContent = language;
+  $('#locale summary').setAttribute('aria-label', `${t('locale')} · ${language}`);
+  $('#locale').querySelectorAll('[data-locale]').forEach((item) => {
+    item.setAttribute('aria-current', String(item.dataset.locale === locale));
+  });
   $('#navigation').setAttribute('aria-label', t('library'));
   $('#results').setAttribute('aria-label', t('library'));
   $('#filters').setAttribute('aria-label', t('filters'));
@@ -92,7 +98,7 @@ function renderActivity() {
   $('#activity').hidden = !lines.length;
   $('#activity').replaceChildren(...lines.map((line) => typeof line === 'string' ? node('span', '', line) : line));
   $('#scan').disabled = status.scanning || !settings.sources.length;
-  $('#scan').textContent = t(status.scanning ? 'pending' : 'scan');
+  $('#scan').textContent = t(status.scanning ? 'scanningAction' : 'scan');
 }
 
 function card(work, showing) {
@@ -217,8 +223,18 @@ async function poll() {
 }
 
 setLocale(locale);
-document.documentElement.dataset.theme = localStorage.getItem('cinephile.theme') === 'light' ? 'light' : 'dark';
-$('#locale').addEventListener('change', (event) => { setLocale(event.target.value); render(); });
+setTheme(getTheme());
+$('#locale').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-locale]');
+  if (!item) return;
+  setLocale(item.dataset.locale);
+  $('#locale').open = false;
+  $('#locale summary').focus();
+  render();
+});
+document.addEventListener('click', (event) => {
+  if ($('#locale').open && !$('#locale').contains(event.target)) $('#locale').open = false;
+});
 $('#search').addEventListener('input', renderResults);
 for (const selector of ['#source-filter', '#quality-filter', '#sort']) $(selector).addEventListener('change', renderResults);
 $('#view-switch').addEventListener('click', (event) => {
@@ -232,7 +248,12 @@ $('#settings').addEventListener('click', run(openSettings));
 $('#about').addEventListener('click', () => aboutDialog(status.version ?? ''));
 $('#scan').addEventListener('click', run(async () => { await api('scan', {}); toast(t('scanStarted')); await poll(); }));
 document.addEventListener('keydown', (event) => {
-  if (event.key === '/' && !$('#dialog').open && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) {
+  if (event.key === 'Escape' && $('#locale').open) {
+    $('#locale').open = false;
+    $('#locale summary').focus();
+  }
+  if (!$('#dialog').open && ((event.ctrlKey && event.key.toLowerCase() === 'f')
+    || (event.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) {
     event.preventDefault();
     $('#search').focus();
   }

@@ -25,7 +25,13 @@
     <header class="toolbar">
       <label class="search-box"><span class="search-glyph" aria-hidden="true"></span><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
       <div class="toolbar-actions">
-        <select id="locale" aria-label="Language"><option value="en">English</option><option value="pt">Português</option></select>
+        <details id="locale" class="locale-picker">
+          <summary><img id="locale-flag" src="/flags/us.png" width="20" height="14" alt=""><span id="locale-name">English</span><span class="chevron" aria-hidden="true"></span></summary>
+          <div class="locale-options">
+            <button type="button" data-locale="en"><img src="/flags/us.png" width="20" height="14" alt="">English (US)</button>
+            <button type="button" data-locale="pt"><img src="/flags/br.png" width="20" height="14" alt="">Português (Brasil)</button>
+          </div>
+        </details>
         <button id="scan" data-i18n="scan">Scan folders</button>
       </div>
     </header>

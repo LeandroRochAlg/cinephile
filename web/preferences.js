@@ -1,4 +1,4 @@
-import { $, api, button, dialog, field, input, link, node, run, select, t, toast } from './ui.js';
+import { $, api, button, dialog, field, getTheme, input, link, node, run, select, setTheme, t, toast } from './ui.js';
 
 function sourceFields(source, remove) {
   const label = input(source.label);
@@ -24,7 +24,7 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     sourceRows.append(entry.row);
   }
   settings.sources.forEach(add);
-  const theme = select([['dark', t('dark')], ['light', t('light')]], document.documentElement.dataset.theme);
+  const theme = select([['system', t('system')], ['light', t('light')], ['dark', t('dark')]], getTheme());
   const ffprobe = input(settings.ffprobe);
   const vlc = input(settings.vlc);
   const mpc = input(settings.mpc);
@@ -45,6 +45,7 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     node('section', 'block', node('h3', '', t('tools')), node('p', 'muted', t('toolsCopy')),
       node('div', 'form-grid', field(`ffprobe · ${t('executable')}`, ffprobe), field(`VLC · ${t('executable')}`, vlc), field(`MPC · ${t('executable')}`, mpc))),
     node('section', 'block', node('h3', '', t('metadata')), node('p', 'muted', t('tmdbCopy')),
+      link(t('getTmdbToken'), 'https://developer.themoviedb.org/docs/authentication-application'),
       field(t('tmdbToken'), token), settings.tmdb_configured ? node('label', 'cluster', clearToken, t('removeToken')) : null),
     node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText)));
   const save = node('button', 'primary', t('save'));
@@ -56,8 +57,7 @@ export async function settingsDialog(settings, onSaved, onStatus) {
       await api('settings', { sources: rows.map((row) => row.read()), ffprobe: ffprobe.value.trim() || null,
         vlc: vlc.value.trim() || null, mpc: mpc.value.trim() || null, tmdb_token: clearToken.checked ? '' : token.value.trim() || null,
         updates: releaseMode.value });
-      document.documentElement.dataset.theme = theme.value;
-      localStorage.setItem('cinephile.theme', theme.value);
+      setTheme(theme.value);
       $('#dialog').close();
       await onSaved();
       toast(t('saved'));
@@ -74,5 +74,6 @@ export function aboutDialog(version) {
   dialog(`${t('about')} Cinephile`, node('div', 'block', node('p', '', t('localAbout')),
     node('small', '', `v${version}`), node('div', 'cluster', link('GitHub', 'https://github.com/LeandroRochAlg/cinephile'),
       link('Wikidata', 'https://www.wikidata.org/'), link('Letterboxd', 'https://letterboxd.com/')),
-    node('p', 'muted', t('tmdbCredit')), link('TMDB', 'https://www.themoviedb.org/')));
+    node('p', 'muted', t('tmdbCredit')), link('TMDB', 'https://www.themoviedb.org/'),
+    node('div', 'cluster', button(t('quit'), () => api('quit', {})))));
 }
