@@ -37,7 +37,7 @@ jobs:
           }
           New-Item -ItemType Directory -Path target/distribution -Force | Out-Null
           Copy-Item ./target/release/cinephile.exe ./target/distribution/cinephile-windows-x86_64.exe
-          Compress-Archive -Path ./target/distribution/cinephile-windows-x86_64.exe,README.md,LICENSE -DestinationPath ./target/distribution/cinephile-windows-x86_64.zip
+          Compress-Archive -Path ./target/distribution/cinephile-windows-x86_64.exe,README.md,LICENSE,web/icons-LICENSE.txt -DestinationPath ./target/distribution/cinephile-windows-x86_64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cinephile-windows-x86_64

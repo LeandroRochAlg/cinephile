@@ -46,3 +46,4 @@ Run checks with `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D 
 The Windows workflow builds the executable on demand. It publishes the Windows executable and ZIP on a `v<version>` tag that matches `Cargo.toml`. Use two spaces for indentation. Keep commit subjects in English and use `type: action to achieve an outcome`.
 
 The [Flagcdn](https://flagcdn.com/) locale images depict the public-domain [Brazilian](https://commons.wikimedia.org/wiki/File:Flag_of_Brazil.svg) and [U.S.](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg) flags.
+Interface icons come from [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) under the [MIT license](web/icons-LICENSE.txt).
