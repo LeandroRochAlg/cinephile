@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Cinephile</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Cinephile"><span class="brand-mark" aria-hidden="true"></span>Cinephile</a>
+    <nav id="navigation" aria-label="Library"></nav>
+    <div class="sources-area">
+      <h2 data-i18n="sources">Sources</h2>
+      <div id="sources"></div>
+    </div>
+    <div class="sidebar-bottom">
+      <button class="side-button" id="settings" data-i18n="settings">Settings</button>
+      <button class="side-button" id="about" data-i18n="about">About</button>
+    </div>
+  </aside>
+  <main>
+    <header class="toolbar">
+      <label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
+      <div class="toolbar-actions">
+        <select id="locale" aria-label="Language"><option value="en">English</option><option value="pt">Português</option></select>
+        <button id="scan" data-i18n="scan">Scan folders</button>
+      </div>
+    </header>
+    <div class="content">
+      <div class="page-heading"><div><h1 id="page-title">Library</h1><p id="summary"></p></div><div id="library-actions" class="cluster"></div></div>
+      <div id="activity" role="status" hidden></div>
+      <section class="filter-bar" aria-label="Filters" id="filters">
+        <label><span data-i18n="source">Source</span><select id="source-filter"></select></label>
+        <label><span data-i18n="resolution">Resolution</span><select id="quality-filter"></select></label>
+        <label><span data-i18n="sort">Sort</span><select id="sort"></select></label>
+        <div id="view-switch" class="cluster"><button data-view="grid" data-i18n="grid">Grid</button><button data-view="list" data-i18n="list">List</button></div>
+      </section>
+      <section id="results" aria-label="Library results"></section>
+    </div>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Cinephile needs JavaScript to show your local library.</noscript>
+</body>
+</html>
