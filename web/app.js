@@ -6,7 +6,7 @@ let data = { works: [], metadata: {}, sources: [], unmatched: [] };
 let settings = { sources: [], players: {} };
 let status = {};
 let category = 'library';
-let view = localStorage.getItem('cinephile.view') === 'list' ? 'list' : 'grid';
+let view = localStorage.getItem('cinephile.view') === 'grid' ? 'grid' : 'list';
 let polling = false;
 let libraryReady = false;
 
@@ -17,6 +17,12 @@ function title(work) { return details(work)?.title ?? work.title; }
 function year(work) { return details(work)?.year ?? work.year; }
 function files(work) { return work.files.filter((file) => !file.extra); }
 function videoTrack(file) { return file.media?.tracks.find((track) => track.kind === 'video'); }
+
+function scopedFiles(work, source, resolution) {
+  if (!source && !resolution) return work.files;
+  return files(work).filter((file) => (!source || String(file.source) === source)
+    && (!resolution || videoTrack(file)?.resolution === resolution));
+}
 
 function localize() {
   document.querySelectorAll('[data-i18n]').forEach((element) => { element.textContent = t(element.dataset.i18n); });
@@ -36,7 +42,12 @@ function renderNavigation() {
   const counts = Object.fromEntries(kinds.map((kind) => [kind, data.works.filter((work) => displayKind(work) === kind).length]));
   $('#navigation').replaceChildren(...['library', ...kinds, 'unmatched'].map((key) => {
     const count = key === 'library' ? data.works.length : key === 'unmatched' ? data.unmatched.length : counts[key];
-    const item = button('', () => { category = key; render(); }, 'side-button');
+    const item = button('', () => {
+      category = key;
+      render();
+      $('#navigation').querySelector(`[data-category="${key}"]`).focus({ preventScroll: true });
+    }, 'side-button');
+    item.dataset.category = key;
     item.append(node('span', '', t(key)), node('span', 'count', formatNumber(count, 0)));
     if (category === key) item.setAttribute('aria-current', 'page');
     return item;
@@ -84,17 +95,25 @@ function renderActivity() {
   $('#scan').textContent = t(status.scanning ? 'pending' : 'scan');
 }
 
-function card(work) {
-  const mainFiles = files(work);
+function card(work, showing) {
+  const mainFiles = showing.filter((file) => !file.extra);
   const best = mainFiles.map(videoTrack).filter(Boolean).sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0];
   const episodes = new Set(mainFiles.flatMap((file) => file.episode?.numbers.map((number) => `${file.episode.season}:${number}`) ?? []));
-  const meta = [year(work), episodes.size ? `${episodes.size} ${t('episodes')}` : mainFiles.length > 1 ? `${mainFiles.length} ${t('versions')}` : null].filter(Boolean).join(' · ');
-  const element = button('', () => openWork(work.id), 'card');
-  element.append(poster(work, details(work)), node('div', 'card-copy', node('strong', '', title(work)),
-    node('small', '', [t(`${displayKind(work)}Single`), meta].filter(Boolean).join(' · ')),
-    best ? node('div', 'badges', best.resolution ? badge(best.resolution, true) : null,
-      best.hdr.length ? badge(best.hdr.includes('HDR10+') ? 'HDR10+' : best.hdr.some((mode) => mode.startsWith('Dolby Vision')) ? 'Dolby Vision' : 'HDR') : null,
-      best.bit_depth > 8 ? badge(`${best.bit_depth}-bit`) : null) : null));
+  const episodeCount = episodes.size ? `${episodes.size} ${t('episodes')}` : '';
+  const categoryLabel = t(`${displayKind(work)}Single`);
+  const date = year(work);
+  const mode = best?.hdr.includes('HDR10+') ? 'HDR10+' : best?.hdr.some((value) => value.startsWith('Dolby Vision')) ? 'Dolby Vision' : best?.hdr.length ? 'HDR' : '';
+  const technical = node('span', 'badges card-quality', best?.resolution ? badge(best.resolution, true) : null,
+    mode ? badge(mode) : null, best?.bit_depth > 8 ? badge(`${best.bit_depth}-bit`) : null);
+  const element = button('', () => openWork(work.id, showing[0]?.file.path), 'card');
+  if (view === 'list') {
+    element.append(node('div', 'row-title', poster(work, details(work)), node('div', 'row-copy',
+      node('strong', '', title(work)), node('small', '', [date, episodeCount].filter(Boolean).join(' · ')))),
+    node('span', 'row-type', categoryLabel), technical, node('span', 'row-files', String(showing.length)));
+  } else {
+    element.append(poster(work, details(work)), node('div', 'card-copy', node('strong', '', title(work)),
+      node('small', '', [date, categoryLabel, episodeCount].filter(Boolean).join(' · ')), technical));
+  }
   return element;
 }
 
@@ -103,9 +122,8 @@ function empty(add) {
     node('p', '', t(add ? 'addFirstCopy' : 'noResultsCopy')), add ? button(t('addFolder'), openSettings, 'primary') : null);
 }
 
-function matches(work, words, source, resolution) {
+function matches(work, words) {
   if (category !== 'library' && displayKind(work) !== category) return false;
-  if ((source || resolution) && !files(work).some((file) => (!source || String(file.source) === source) && (!resolution || videoTrack(file)?.resolution === resolution))) return false;
   if (!words.length) return true;
   const search = textKey([title(work), work.title, year(work), ...(details(work)?.directors ?? []), ...work.files.map((file) => file.file.path)].filter(Boolean).join(' '));
   return words.every((word) => search.includes(word));
@@ -120,15 +138,21 @@ function renderResults() {
     $('#results').replaceChildren(sidecars.length ? node('div', 'technical', ...sidecars.map((entry) => sidecarRow(entry, data.sources))) : empty(false));
     return;
   }
-  const selected = data.works.filter((work) => matches(work, words, $('#source-filter').value, $('#quality-filter').value));
-  const byTitle = (a, b) => title(a).localeCompare(title(b), locale);
+  const source = $('#source-filter').value;
+  const resolution = $('#quality-filter').value;
+  const selected = data.works.filter((work) => matches(work, words))
+    .map((work) => ({ work, showing: scopedFiles(work, source, resolution) })).filter(({ showing }) => showing.length);
+  const byTitle = (a, b) => title(a.work).localeCompare(title(b.work), locale);
   const by = $('#sort').value;
-  selected.sort((a, b) => by === 'year' ? (year(b) || 0) - (year(a) || 0) || byTitle(a, b)
-    : by === 'files' ? files(b).length - files(a).length || byTitle(a, b) : byTitle(a, b));
-  const videos = selected.reduce((total, work) => total + work.files.length, 0);
+  selected.sort((a, b) => by === 'year' ? (year(b.work) || 0) - (year(a.work) || 0) || byTitle(a, b)
+    : by === 'files' ? b.showing.length - a.showing.length || byTitle(a, b) : byTitle(a, b));
+  const videos = selected.reduce((total, { showing }) => total + showing.length, 0);
   $('#summary').textContent = `${formatNumber(selected.length, 0)} ${t('titles')} · ${formatNumber(videos, 0)} ${t('videos')}`;
   const add = libraryReady && !settings.sources.length;
-  $('#results').replaceChildren(selected.length ? node('div', view, ...selected.map(card))
+  const heading = view === 'list' ? node('div', 'list-head', node('span', '', t('title')), node('span', '', t('type')),
+    node('span', '', t('video')), node('span', '', t('files'))) : null;
+  if (heading) heading.setAttribute('aria-hidden', 'true');
+  $('#results').replaceChildren(selected.length ? node('div', view, heading, ...selected.map(({ work, showing }) => card(work, showing)))
     : status.scanning ? node('div', 'empty', node('p', '', t('scanning'))) : empty(add));
 }
 

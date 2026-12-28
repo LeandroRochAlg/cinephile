@@ -96,9 +96,7 @@ export async function api(route, body) {
 export function badge(text, accent = false) { return node('span', accent ? 'badge accent' : 'badge', text); }
 
 export function poster(work, details) {
-  const title = details?.title || work.title;
-  const hue = [...title].reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
-  const element = node('div', `poster tone-${hue}`, node('span', 'art-title', title));
+  const element = node('div', 'poster', node('span', 'film-glyph'));
   element.setAttribute('aria-hidden', 'true');
   const cover = details?.poster_url;
   const local = work.local_cover ? `/api/cover/${encodeURIComponent(work.id)}` : null;

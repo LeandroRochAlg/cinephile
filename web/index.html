@@ -23,7 +23,7 @@
   </aside>
   <main>
     <header class="toolbar">
-      <label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
+      <label class="search-box"><span class="search-glyph" aria-hidden="true"></span><input id="search" type="search" data-i18n-placeholder="search" aria-label="Search library"><kbd>/</kbd></label>
       <div class="toolbar-actions">
         <select id="locale" aria-label="Language"><option value="en">English</option><option value="pt">Português</option></select>
         <button id="scan" data-i18n="scan">Scan folders</button>
@@ -36,7 +36,7 @@
         <label><span data-i18n="source">Source</span><select id="source-filter"></select></label>
         <label><span data-i18n="resolution">Resolution</span><select id="quality-filter"></select></label>
         <label><span data-i18n="sort">Sort</span><select id="sort"></select></label>
-        <div id="view-switch" class="cluster"><button data-view="grid" data-i18n="grid">Grid</button><button data-view="list" data-i18n="list">List</button></div>
+        <div id="view-switch" class="segmented"><button data-view="list" data-i18n="list">List</button><button data-view="grid" data-i18n="grid">Grid</button></div>
       </section>
       <section id="results" aria-label="Library results"></section>
     </div>
