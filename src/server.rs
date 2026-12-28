@@ -540,6 +540,7 @@ async fn search(
     token.as_deref(),
     &req.title,
     req.series,
+    metadata::Lookup::Interactive,
   )
   .await
   .map_err(ApiError::external)?;
@@ -554,9 +555,14 @@ struct Choice {
 async fn choose(State(app): State<App>, Json(req): Json<Choice>) -> Result<StatusCode> {
   app.require_work(&req.id).await?;
   let token = app.0.settings.read().await.tmdb_token();
-  let details = metadata::details(&app.0.client, token.as_deref(), &req.reference)
-    .await
-    .map_err(ApiError::external)?;
+  let details = metadata::details(
+    &app.0.client,
+    token.as_deref(),
+    &req.reference,
+    metadata::Lookup::Interactive,
+  )
+  .await
+  .map_err(ApiError::external)?;
   app.store_details(req.id, details, true).await?;
   Ok(StatusCode::NO_CONTENT)
 }
@@ -626,10 +632,17 @@ async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<St
           token.as_deref(),
           &title,
           series,
+          metadata::Lookup::Batch,
         )
         .await?;
         if let Some(reference) = metadata::confident(&found, &title, year) {
-          let details = metadata::details(&app.0.client, token.as_deref(), &reference).await?;
+          let details = metadata::details(
+            &app.0.client,
+            token.as_deref(),
+            &reference,
+            metadata::Lookup::Batch,
+          )
+          .await?;
           app.store_details(id, details, false).await?;
         }
         Ok::<_, anyhow::Error>(())

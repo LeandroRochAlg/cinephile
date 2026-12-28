@@ -15,6 +15,12 @@ pub enum Provider {
   Wikidata,
 }
 
+#[derive(Clone, Copy)]
+pub enum Lookup {
+  Interactive,
+  Batch,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Reference {
   pub provider: Provider,
@@ -129,6 +135,7 @@ pub async fn search(
   token: Option<&str>,
   title: &str,
   series: bool,
+  lookup: Lookup,
 ) -> anyhow::Result<Vec<Candidate>> {
   let title = title.trim();
   ensure!(
@@ -160,6 +167,7 @@ pub async fn search(
       let query = format!("\"{title}\" haswbstatement:{property}");
       let hits = wikidata(
         client,
+        lookup,
         &[
           ("action", "query"),
           ("list", "search"),
@@ -176,7 +184,13 @@ pub async fn search(
       if ids.is_empty() {
         return Ok(Vec::new());
       }
-      let records = entities(client, &ids.join("|"), "labels|descriptions|aliases|claims").await?;
+      let records = entities(
+        client,
+        lookup,
+        &ids.join("|"),
+        "labels|descriptions|aliases|claims",
+      )
+      .await?;
       Ok(
         ids
           .iter()
@@ -191,6 +205,7 @@ pub async fn details(
   client: &Client,
   token: Option<&str>,
   reference: &Reference,
+  lookup: Lookup,
 ) -> anyhow::Result<Details> {
   let mut details = match reference.provider {
     Provider::Tmdb => {
@@ -211,7 +226,13 @@ pub async fn details(
     }
     Provider::Wikidata => {
       ensure!(valid_qid(&reference.id), "Invalid Wikidata ID");
-      let data = entities(client, &reference.id, "labels|descriptions|aliases|claims").await?;
+      let data = entities(
+        client,
+        lookup,
+        &reference.id,
+        "labels|descriptions|aliases|claims",
+      )
+      .await?;
       let entity = &data["entities"][&reference.id];
       let mut record = wikidata_candidate(entity, reference.series)
         .context("Wikidata returned an incomplete title")?
@@ -222,7 +243,7 @@ pub async fn details(
         .take(20)
         .collect::<Vec<_>>();
       if !director_ids.is_empty() {
-        let people = entities(client, &director_ids.join("|"), "labels").await?;
+        let people = entities(client, lookup, &director_ids.join("|"), "labels").await?;
         record.directors = director_ids
           .iter()
           .filter_map(|id| label(&people["entities"][id], "labels"))
@@ -411,15 +432,21 @@ async fn json(request: reqwest::RequestBuilder) -> anyhow::Result<Value> {
   Ok(request.send().await?.error_for_status()?.json().await?)
 }
 
-async fn wikidata(client: &Client, query: &[(&str, &str)]) -> anyhow::Result<Value> {
+async fn wikidata(
+  client: &Client,
+  lookup: Lookup,
+  query: &[(&str, &str)],
+) -> anyhow::Result<Value> {
   for attempt in 0..3 {
-    let data = json(
-      client
-        .get("https://www.wikidata.org/w/api.php")
-        .query(&[("format", "json"), ("maxlag", "5")])
-        .query(query),
-    )
-    .await?;
+    let request = client
+      .get("https://www.wikidata.org/w/api.php")
+      .query(&[("format", "json")])
+      .query(query);
+    let request = match lookup {
+      Lookup::Interactive => request,
+      Lookup::Batch => request.query(&[("maxlag", "5")]),
+    };
+    let data = json(request).await?;
     match data["error"]["code"].as_str() {
       None => return Ok(data),
       Some("maxlag") if attempt < 2 => {
@@ -431,9 +458,15 @@ async fn wikidata(client: &Client, query: &[(&str, &str)]) -> anyhow::Result<Val
   unreachable!("The final attempt returns the response or an error")
 }
 
-async fn entities(client: &Client, ids: &str, props: &str) -> anyhow::Result<Value> {
+async fn entities(
+  client: &Client,
+  lookup: Lookup,
+  ids: &str,
+  props: &str,
+) -> anyhow::Result<Value> {
   wikidata(
     client,
+    lookup,
     &[
       ("action", "wbgetentities"),
       ("ids", ids),
