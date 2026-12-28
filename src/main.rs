@@ -1,5 +1,9 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod catalog;
 mod companions;
+#[cfg(windows)]
+mod desktop;
 mod language;
 mod library;
 mod metadata;
@@ -64,7 +68,7 @@ async fn main() -> anyhow::Result<()> {
   instance
     .try_lock()
     .context("This Cinephile data folder is in use")?;
-  let app = server::App::load(directory, &host)?;
+  let app = server::App::load(directory.clone(), &host)?;
   if let Some(dir) = args.windows(2).find(|pair| pair[0] == "--cleanup-update") {
     tokio::spawn(updater::clean_stage(PathBuf::from(&dir[1])));
   }
@@ -73,10 +77,17 @@ async fn main() -> anyhow::Result<()> {
     .await;
   let url = format!("http://{host}");
   println!("Cinephile {} is running at {url}", updater::VERSION);
-  if !args.iter().any(|arg| arg == "--no-browser")
-    && let Err(error) = open::that_detached(&url)
-  {
-    eprintln!("Open {url} in your browser ({error})");
+  if !args.iter().any(|arg| arg == "--no-browser") {
+    #[cfg(windows)]
+    if !args.iter().any(|arg| arg == "--browser") {
+      match desktop::Desktop::new(&url, &directory) {
+        Ok(desktop) => return desktop.run(app, listener).await,
+        Err(error) => eprintln!("Could not open the Windows window ({error:#})"),
+      }
+    }
+    if let Err(error) = open::that_detached(&url) {
+      eprintln!("Open {url} in your browser ({error})");
+    }
   }
   let stop = app.shutdown_signal();
   axum::serve(listener, app.router())

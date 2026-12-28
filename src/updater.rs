@@ -274,7 +274,7 @@ fn restart(
   rollback: bool,
 ) -> std::io::Result<std::process::Child> {
   let mut command = Command::new(target);
-  command.args(args).arg("--no-browser");
+  command.args(args);
   if rollback {
     command.arg("--skip-update-check");
   }
