@@ -39,9 +39,26 @@ pub struct Details {
   pub poster_url: Option<String>,
   pub letterboxd_url: Option<String>,
   pub reference: Option<Reference>,
+  #[serde(default)]
+  pub tmdb_id: Option<u64>,
 }
 
 impl Details {
+  pub fn tmdb_reference(&self) -> Option<Reference> {
+    if let Some(reference) = self
+      .reference
+      .as_ref()
+      .filter(|source| source.provider == Provider::Tmdb)
+    {
+      return Some(reference.clone());
+    }
+    Some(Reference {
+      provider: Provider::Tmdb,
+      id: self.tmdb_id?.to_string(),
+      series: self.kind.is_series(),
+    })
+  }
+
   pub fn validate(&mut self) -> anyhow::Result<()> {
     self.title = self.title.trim().to_owned();
     ensure!(
@@ -117,16 +134,65 @@ pub fn visible_details<'a>(
 
 pub fn confident(candidates: &[Candidate], title: &str, year: Option<u16>) -> Option<Reference> {
   let key = library::key(title);
-  let known_year = year?;
-  let mut exact = candidates.iter().filter(|candidate| {
-    candidate.details.year == Some(known_year)
-      && candidate.names.iter().any(|name| library::key(name) == key)
-  });
-  let best = exact.next()?;
-  if exact.next().is_none() {
-    return best.details.reference.clone();
-  }
-  None
+  let named = candidates
+    .iter()
+    .filter(|candidate| candidate.names.iter().any(|name| library::key(name) == key));
+  let mut ranked = named
+    .filter_map(|candidate| {
+      let distance = match year {
+        Some(year) => year.abs_diff(candidate.details.year?),
+        None => 0,
+      };
+      let reference = candidate.details.reference.as_ref()?;
+      let tolerance = u16::from(reference.provider == Provider::Tmdb);
+      (distance <= tolerance).then_some((distance, reference))
+    })
+    .collect::<Vec<_>>();
+  ranked.sort_by_key(|(distance, _)| *distance);
+  let (closest, best) = *ranked.first()?;
+  ranked
+    .iter()
+    .skip(1)
+    .all(|(distance, _)| *distance > closest)
+    .then(|| best.clone())
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct EpisodeDetails {
+  pub number: u16,
+  pub title: String,
+  pub overview: Option<String>,
+  pub air_date: Option<String>,
+}
+
+pub async fn season(
+  client: &Client,
+  token: &str,
+  id: u64,
+  season: u16,
+  locale: &str,
+) -> anyhow::Result<Vec<EpisodeDetails>> {
+  let data = json(
+    client
+      .get(format!(
+        "https://api.themoviedb.org/3/tv/{id}/season/{season}"
+      ))
+      .bearer_auth(token)
+      .query(&[("language", locale)]),
+  )
+  .await?;
+  Ok(
+    values(&data["episodes"])
+      .filter_map(|item| {
+        Some(EpisodeDetails {
+          number: u16::try_from(item["episode_number"].as_u64()?).ok()?,
+          title: string(&item["name"])?,
+          overview: string(&item["overview"]),
+          air_date: string(&item["air_date"]),
+        })
+      })
+      .collect(),
+  )
 }
 
 pub async fn search(
@@ -258,7 +324,8 @@ pub async fn details(
 }
 
 fn tmdb(value: &Value, series: bool) -> Option<Candidate> {
-  let id = value["id"].as_u64()?.to_string();
+  let tmdb_id = value["id"].as_u64()?;
+  let id = tmdb_id.to_string();
   let title = value[if series { "name" } else { "title" }]
     .as_str()?
     .to_owned();
@@ -299,6 +366,7 @@ fn tmdb(value: &Value, series: bool) -> Option<Candidate> {
       original_language: string(&value["original_language"]),
       poster_url,
       letterboxd_url,
+      tmdb_id: Some(tmdb_id),
       reference: Some(Reference {
         provider: Provider::Tmdb,
         id,
@@ -376,6 +444,7 @@ fn wikidata_candidate(value: &Value, series: bool) -> Option<Candidate> {
       original_language: None,
       poster_url,
       letterboxd_url,
+      tmdb_id: Some(tmdb),
       reference: Some(Reference {
         provider: Provider::Wikidata,
         id,
@@ -475,4 +544,41 @@ async fn entities(
     ],
   )
   .await
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use serde_json::json;
+
+  #[test]
+  fn accepts_a_unique_nearby_tmdb_year_and_rejects_tied_remakes() {
+    let result = |id, year| {
+      tmdb(
+        &json!({"id": id, "title": "Example Title", "release_date": format!("{year}-10-01")}),
+        false,
+      )
+      .unwrap()
+    };
+    let earlier = result(1, 2020);
+    assert_eq!(
+      confident(std::slice::from_ref(&earlier), "Example Title", Some(2021))
+        .unwrap()
+        .id,
+      "1"
+    );
+    assert!(
+      confident(
+        &[earlier.clone(), result(2, 2022)],
+        "Example Title",
+        Some(2021)
+      )
+      .is_none()
+    );
+    assert!(confident(&[earlier.clone(), result(2, 2022)], "Example Title", None).is_none());
+    assert_eq!(
+      confident(&[earlier], "Example Title", None).unwrap().id,
+      "1"
+    );
+  }
 }

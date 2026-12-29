@@ -65,6 +65,8 @@ pub struct Work {
 pub struct FileEntry {
   pub file: LocalFile,
   pub episode: Option<Episode>,
+  pub episode_title: Option<String>,
+  pub partial: bool,
   pub extra: bool,
   pub source: usize,
   pub media: Option<Media>,
@@ -101,6 +103,9 @@ impl Index {
         .filter(|file| !library::is_subtitle(&library::extension(&file.path)))
         .map(|file| (file, false));
       for (file, video) in videos.chain(audio) {
+        if video && library::partial_path(&file.path).is_some() {
+          continue;
+        }
         retained.insert(file.path.clone());
         if source.available
           && !index.probes.get(&file.path).is_some_and(|probe| {
@@ -286,6 +291,8 @@ impl Index {
               .map(|companion| self.sidecar(companion, source))
               .collect();
             FileEntry {
+              partial: library::partial_path(&video.file.path).is_some(),
+              episode_title: library::episode_title(&video.file.path),
               file: video.file,
               episode: video.episode,
               extra: video.extra,

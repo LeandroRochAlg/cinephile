@@ -130,7 +130,7 @@ fn is_audio(ext: &str) -> bool {
   )
 }
 
-fn is_video(ext: &str) -> bool {
+pub fn is_video(ext: &str) -> bool {
   matches!(
     ext,
     "mkv"
@@ -150,6 +150,14 @@ fn is_video(ext: &str) -> bool {
       | "3gp"
       | "rmvb"
   )
+}
+
+pub fn partial_path(path: &Path) -> Option<PathBuf> {
+  if !matches!(extension(path).as_str(), "!qb" | "part" | "crdownload") {
+    return None;
+  }
+  let target = path.with_extension("");
+  is_video(&extension(&target)).then_some(target)
 }
 
 pub fn episode(value: &str) -> Option<Episode> {
@@ -172,6 +180,26 @@ pub fn episode(value: &str) -> Option<Episode> {
     season: groups[4].parse().ok()?,
     numbers: vec![groups[5].parse().ok()?],
   })
+}
+
+pub fn episode_title(path: &Path) -> Option<String> {
+  let plain = partial_path(path);
+  let name = stem(plain.as_deref().unwrap_or(path)).replace('_', " ");
+  let episode = EPISODE.find(&name)?;
+  let tail = name[episode.end()..].trim_start_matches([' ', '.', '-', '_']);
+  let cut = RELEASE
+    .find(tail)
+    .map_or(tail.len(), |release| release.start());
+  let title = tail[..cut]
+    .split('[')
+    .next()?
+    .trim_matches([' ', '.', '-', '(', ')']);
+  let title = if title.contains(' ') {
+    title.to_owned()
+  } else {
+    title.replace('.', " ")
+  };
+  title.chars().any(char::is_alphabetic).then_some(title)
 }
 
 fn release_name(name: &str) -> (String, Option<u16>) {
@@ -199,7 +227,8 @@ fn release_name(name: &str) -> (String, Option<u16>) {
 }
 
 fn identify(root: &Path, file: LocalFile) -> Video {
-  let name = stem(&file.path);
+  let plain = partial_path(&file.path);
+  let name = stem(plain.as_deref().unwrap_or(&file.path));
   let normalized_name = name.replace('_', " ");
   let folders = file
     .path
@@ -285,7 +314,8 @@ pub fn discover(root: &Path) -> Inventory {
       inventory.covers.push(entry.into_path());
       continue;
     }
-    if !is_video(&ext) && !is_subtitle(&ext) && !is_audio(&ext) {
+    let video = is_video(&ext) || partial_path(entry.path()).is_some();
+    if !video && !is_subtitle(&ext) && !is_audio(&ext) {
       continue;
     }
     let metadata = match entry.metadata() {
@@ -304,7 +334,7 @@ pub fn discover(root: &Path) -> Inventory {
         .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
         .and_then(|value| u64::try_from(value.as_nanos()).ok()),
     };
-    if is_video(&ext) {
+    if video {
       inventory.videos.push(identify(root, file));
     } else {
       inventory.companions.push(file);
@@ -386,6 +416,23 @@ pub fn group(videos: Vec<Video>) -> BTreeMap<String, Vec<Video>> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn episode_labels_drop_release_tags_and_keep_the_title() {
+    assert_eq!(
+      episode_title(Path::new(
+        "Example.Show.S09E02.The.Long.Road.1080p.BluRay.mkv"
+      ))
+      .as_deref(),
+      Some("The Long Road")
+    );
+    assert_eq!(
+      episode_title(Path::new("Example.Show.S09E02.1080p.mkv.!qB")),
+      None
+    );
+    assert!(partial_path(Path::new("Example.Show.S09E02.1080p.mkv.!qB")).is_some());
+    assert!(partial_path(Path::new("Example.Show.parts")).is_none());
+  }
 
   #[test]
   fn collection_folders_do_not_merge_separate_films() -> anyhow::Result<()> {
