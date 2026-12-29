@@ -1,9 +1,9 @@
 use crate::{
   catalog::{self, Index, Library},
-  library,
+  downloads, library,
   metadata::{self, Candidate, Details, Provider, Reference},
   player::{self, Player},
-  settings::{self, Settings, Source},
+  settings::{self, DownloadSettings, SavedSecret, Settings, Source},
   updater,
 };
 use axum::{
@@ -22,7 +22,7 @@ use std::{
     Arc,
     atomic::{AtomicBool, Ordering},
   },
-  time::Duration,
+  time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, Notify, RwLock};
 
@@ -40,6 +40,9 @@ struct StateData {
   scan_error: RwLock<Option<String>>,
   filling: AtomicBool,
   lookup_error: RwLock<Option<String>>,
+  lookup_report: RwLock<LookupReport>,
+  seasons: RwLock<BTreeMap<(u64, u16, String), Vec<metadata::EpisodeDetails>>>,
+  downloads: Mutex<Option<(Instant, downloads::Snapshot)>>,
   client: reqwest::Client,
   updates: Mutex<(updater::Status, Option<updater::Update>)>,
   shutdown: Arc<Notify>,
@@ -77,7 +80,13 @@ impl IntoResponse for ApiError {
 
 impl App {
   pub fn load(path: PathBuf, host: &str) -> anyhow::Result<Self> {
-    let settings: Settings = settings::load(&path.join("settings.json"))?;
+    let mut settings: Settings = settings::load(&path.join("settings.json"))?;
+    if cfg!(windows)
+      && let Some(legacy) = settings.tmdb_token.clone()
+    {
+      settings.set_tmdb_token(legacy)?;
+      settings::save(&path.join("settings.json"), &settings)?;
+    }
     let index: Index = match settings::load(&path.join("index.json")) {
       Ok(index) => index,
       Err(error) => {
@@ -114,6 +123,9 @@ impl App {
       scan_error: RwLock::new(None),
       filling: AtomicBool::new(false),
       lookup_error: RwLock::new(None),
+      lookup_report: RwLock::new(LookupReport::default()),
+      seasons: RwLock::new(BTreeMap::new()),
+      downloads: Mutex::new(None),
       client,
       updates: Mutex::new((status, None)),
       shutdown: Arc::new(Notify::new()),
@@ -141,6 +153,18 @@ impl App {
 
   pub fn request_shutdown(&self) {
     self.0.shutdown.notify_one();
+  }
+
+  #[cfg(windows)]
+  pub async fn saved_tmdb_token(&self) -> Option<String> {
+    self
+      .0
+      .settings
+      .read()
+      .await
+      .saved_tmdb_token()
+      .ok()
+      .flatten()
   }
 
   pub fn router(self) -> Router {
@@ -184,14 +208,7 @@ impl App {
           )
         }),
       )
-      .route(
-        "/flags/br.png",
-        get(|| async { flag(include_bytes!("../web/flags/br.png")) }),
-      )
-      .route(
-        "/flags/us.png",
-        get(|| async { flag(include_bytes!("../web/flags/us.png")) }),
-      )
+      .route("/flags/{name}", get(flag))
       .route(
         "/ui.js",
         get(|| async {
@@ -211,6 +228,15 @@ impl App {
         }),
       )
       .route(
+        "/tracks.js",
+        get(|| async {
+          asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../web/tracks.js"),
+          )
+        }),
+      )
+      .route(
         "/preferences.js",
         get(|| async {
           asset(
@@ -223,6 +249,10 @@ impl App {
       .route("/api/status", get(status))
       .route("/api/scan", post(rescan))
       .route("/api/settings", get(settings_view).post(change_settings))
+      .route("/api/settings/tmdb/remove", post(remove_tmdb))
+      .route("/api/storage", get(storage_view))
+      .route("/api/downloads", get(download_view))
+      .route("/api/player-icon/{player}", get(player_icon))
       .route("/api/quit", post(quit))
       .route("/api/cover/{id}", get(cover))
       .route("/api/play", post(play))
@@ -230,6 +260,7 @@ impl App {
       .route("/api/metadata/choose", post(choose))
       .route("/api/metadata/edit", post(edit))
       .route("/api/metadata/fill", post(fill))
+      .route("/api/metadata/season", post(season))
       .route("/api/updates/check", post(check_update))
       .route("/api/updates/install", post(install_update))
       .layer(middleware::from_fn_with_state(self.clone(), guard))
@@ -271,19 +302,22 @@ impl App {
           .copied()
       })
     {
-      let Some(poster) = details.poster_url else {
-        return Ok(());
-      };
-      if existing.poster_url.is_some()
-        || !details
-          .reference
-          .as_ref()
-          .is_some_and(|source| source.provider == Provider::Tmdb)
+      if !details
+        .reference
+        .as_ref()
+        .is_some_and(|source| source.provider == Provider::Tmdb)
       {
         return Ok(());
       }
-      details = existing.clone();
-      details.poster_url = Some(poster);
+      let mut enriched = existing.clone();
+      enriched.tmdb_id = details.tmdb_id.or(enriched.tmdb_id);
+      enriched.poster_url = enriched.poster_url.or(details.poster_url);
+      enriched.original_language = enriched.original_language.or(details.original_language);
+      enriched.letterboxd_url = enriched.letterboxd_url.or(details.letterboxd_url);
+      if enriched.directors.is_empty() {
+        enriched.directors = details.directors;
+      }
+      details = enriched;
     }
     let mut next = data.clone();
     next.insert(id, details);
@@ -414,8 +448,17 @@ fn asset(content_type: &'static str, content: &'static str) -> impl IntoResponse
   ([(header::CONTENT_TYPE, content_type)], content)
 }
 
-fn flag(content: &'static [u8]) -> impl IntoResponse {
-  ([(header::CONTENT_TYPE, "image/png")], content)
+async fn flag(Path(name): Path<String>) -> Result<Response> {
+  let content: &'static [u8] = match name.as_str() {
+    "br.png" => include_bytes!("../web/flags/br.png"),
+    "us.png" => include_bytes!("../web/flags/us.png"),
+    "pt.png" => include_bytes!("../web/flags/pt.png"),
+    "gb.png" => include_bytes!("../web/flags/gb.png"),
+    "es.png" => include_bytes!("../web/flags/es.png"),
+    "fr.png" => include_bytes!("../web/flags/fr.png"),
+    _ => return Err(ApiError::missing("Flag unavailable")),
+  };
+  Ok(([(header::CONTENT_TYPE, "image/png")], content).into_response())
 }
 
 async fn library_data(State(app): State<App>) -> Result<Response> {
@@ -444,6 +487,7 @@ async fn status(State(app): State<App>) -> Json<serde_json::Value> {
   Json(
     serde_json::json!({"scanning": app.0.scan_gate.try_lock().is_err(), "scan_error": *app.0.scan_error.read().await,
         "filling": app.0.filling.load(Ordering::Relaxed), "lookup_error": *app.0.lookup_error.read().await,
+        "lookup_report": *app.0.lookup_report.read().await,
         "version": updater::VERSION, "update": app.0.updates.lock().await.0}),
   )
 }
@@ -464,8 +508,62 @@ async fn settings_view(State(app): State<App>) -> Json<serde_json::Value> {
   let settings = app.0.settings.read().await;
   Json(
     serde_json::json!({"sources": settings.sources, "ffprobe": settings.ffprobe, "vlc": settings.vlc, "mpc": settings.mpc,
-        "tmdb_configured": settings.tmdb_token().is_some(), "players": player::availability(&settings), "updates": settings.updates}),
+        "tmdb_configured": settings.tmdb_token().is_some(), "tmdb_saved": settings.has_saved_tmdb_token(),
+        "download_url": settings.downloads.as_ref().map(|value| &value.url),
+        "download_username": settings.downloads.as_ref().and_then(|value| value.username.as_deref()),
+        "download_password_saved": settings.downloads.as_ref().is_some_and(|value| value.password.is_some()),
+        "players": player::availability(&settings), "updates": settings.updates}),
   )
+}
+
+async fn player_icon(State(app): State<App>, Path(player): Path<Player>) -> Result<Response> {
+  let settings = app.0.settings.read().await.clone();
+  let image = tokio::task::spawn_blocking(move || player::icon(player, &settings))
+    .await
+    .map_err(anyhow::Error::from)?
+    .ok_or_else(|| ApiError::missing("Application icon unavailable"))?;
+  Ok(([(header::CONTENT_TYPE, "image/png")], image).into_response())
+}
+
+async fn storage_view(State(app): State<App>) -> Result<Json<Vec<crate::storage::Volume>>> {
+  let sources = app.0.settings.read().await.sources.clone();
+  let volumes = tokio::task::spawn_blocking(move || crate::storage::volumes(&sources))
+    .await
+    .map_err(anyhow::Error::from)?;
+  Ok(Json(volumes))
+}
+
+async fn download_view(State(app): State<App>) -> Json<downloads::Snapshot> {
+  let settings = app.0.settings.read().await.clone();
+  let Some(client) = settings.downloads else {
+    return Json(downloads::Snapshot::default());
+  };
+  let mut cache = app.0.downloads.lock().await;
+  if let Some((time, value)) = &*cache
+    && time.elapsed() < Duration::from_secs(if value.unavailable { 60 } else { 15 })
+  {
+    return Json(value.clone());
+  }
+  let snapshot = downloads::snapshot(&client, &settings.sources)
+    .await
+    .unwrap_or_else(|_| downloads::Snapshot {
+      unavailable: true,
+      ..Default::default()
+    });
+  *cache = Some((Instant::now(), snapshot.clone()));
+  Json(snapshot)
+}
+
+async fn remove_tmdb(
+  State(app): State<App>,
+  Json(_): Json<serde_json::Value>,
+) -> Result<StatusCode> {
+  let mut settings = app.0.settings.write().await;
+  let mut next = settings.clone();
+  next.set_tmdb_token(String::new())?;
+  settings::save(&app.0.path.join("settings.json"), &next)?;
+  *settings = next;
+  Ok(StatusCode::NO_CONTENT)
 }
 
 async fn quit(State(app): State<App>, Json(_): Json<serde_json::Value>) -> StatusCode {
@@ -480,6 +578,9 @@ struct SettingsRequest {
   vlc: Option<PathBuf>,
   mpc: Option<PathBuf>,
   tmdb_token: Option<String>,
+  download_url: Option<String>,
+  download_username: Option<String>,
+  download_password: Option<String>,
   updates: updater::Policy,
 }
 
@@ -492,18 +593,43 @@ async fn change_settings(
       ApiError::conflict("Wait for the current scan before saving library settings")
     })?;
   let mut current = app.0.settings.write().await;
-  let tmdb_token = req.tmdb_token.map_or_else(
-    || current.tmdb_token.clone(),
-    |token| (!token.trim().is_empty()).then(|| token.trim().to_string()),
-  );
   let mut next = Settings {
     sources: req.sources,
     ffprobe: req.ffprobe,
     vlc: req.vlc,
     mpc: req.mpc,
-    tmdb_token,
     updates: req.updates,
+    ..current.clone()
   };
+  if let Some(token) = req.tmdb_token {
+    next.set_tmdb_token(token)?;
+  }
+  if let Some(url) = req.download_url {
+    next.downloads = if url.trim().is_empty() {
+      None
+    } else {
+      let url = downloads::address(&url)
+        .map_err(|error| ApiError::bad(error.to_string()))?
+        .to_string();
+      let username = req
+        .download_username
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty());
+      let password = match req.download_password.filter(|value| !value.is_empty()) {
+        Some(password) => Some(SavedSecret::new(password)?),
+        None => current
+          .downloads
+          .as_ref()
+          .filter(|saved| saved.url == url && saved.username == username)
+          .and_then(|saved| saved.password.clone()),
+      };
+      Some(DownloadSettings {
+        url,
+        password: username.as_ref().and(password),
+        username,
+      })
+    };
+  }
   next
     .validate()
     .map_err(|error| ApiError::bad(error.to_string()))?;
@@ -512,6 +638,7 @@ async fn change_settings(
   settings::save(&app.0.path.join("settings.json"), &next)?;
   *current = next.clone();
   drop(current);
+  *app.0.downloads.lock().await = None;
   if needs_scan {
     let mut snapshot = app.0.snapshot.write().await;
     snapshot.1 = snapshot.0.library(&next.sources);
@@ -576,6 +703,9 @@ async fn play(State(app): State<App>, Json(req): Json<PlayRequest>) -> Result<St
     .find(|work| work.id == req.id)
     .and_then(|work| work.files.iter().find(|file| file.file.path == req.path))
     .ok_or_else(|| ApiError::missing("Video file is not indexed"))?;
+  if file.partial {
+    return Err(ApiError::conflict("Wait for the download to finish"));
+  }
   let root = snapshot.1.sources[file.source].source.path.clone();
   drop(snapshot);
   let settings = app.0.settings.read().await.clone();
@@ -626,7 +756,14 @@ async fn choose(State(app): State<App>, Json(req): Json<Choice>) -> Result<Statu
   )
   .await
   .map_err(ApiError::external)?;
-  app.store_details(req.id, details, true).await?;
+  app.store_details(req.id.clone(), details, true).await?;
+  app
+    .0
+    .lookup_report
+    .write()
+    .await
+    .review
+    .retain(|id| id != &req.id);
   Ok(StatusCode::NO_CONTENT)
 }
 
@@ -641,12 +778,14 @@ async fn edit(State(app): State<App>, Json(mut req): Json<Edit>) -> Result<Statu
     .details
     .validate()
     .map_err(|error| ApiError::bad(error.to_string()))?;
-  req.details.reference = {
+  (req.details.reference, req.details.tmdb_id) = {
     let snapshot = app.0.snapshot.read().await;
     let saved = app.0.details.read().await;
     metadata::visible_details(&snapshot.1, &saved)
       .get(req.id.as_str())
-      .and_then(|details| details.reference.clone())
+      .map_or((None, None), |details| {
+        (details.reference.clone(), details.tmdb_id)
+      })
   };
   app.store_details(req.id, req.details, true).await?;
   Ok(StatusCode::NO_CONTENT)
@@ -655,6 +794,69 @@ async fn edit(State(app): State<App>, Json(mut req): Json<Edit>) -> Result<Statu
 #[derive(Deserialize)]
 struct FillRequest {
   provider: Provider,
+}
+
+#[derive(Default, Serialize)]
+struct LookupReport {
+  total: usize,
+  done: usize,
+  matched: usize,
+  review: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SeasonRequest {
+  id: String,
+  season: u16,
+  locale: String,
+}
+
+async fn season(
+  State(app): State<App>,
+  Json(req): Json<SeasonRequest>,
+) -> Result<Json<Vec<metadata::EpisodeDetails>>> {
+  let token = app.0.settings.read().await.tmdb_token();
+  let Some(token) = token else {
+    return Ok(Json(Vec::new()));
+  };
+  let id = {
+    let snapshot = app.0.snapshot.read().await;
+    let data = app.0.details.read().await;
+    let valid_season = snapshot
+      .1
+      .works
+      .iter()
+      .find(|work| work.id == req.id)
+      .is_some_and(|work| {
+        work.files.iter().any(|file| {
+          file
+            .episode
+            .as_ref()
+            .is_some_and(|episode| episode.season == req.season)
+        })
+      });
+    if !valid_season {
+      return Err(ApiError::missing("Season not found"));
+    }
+    metadata::visible_details(&snapshot.1, &data)
+      .get(req.id.as_str())
+      .and_then(|details| details.tmdb_reference())
+      .filter(|reference| reference.series)
+      .and_then(|reference| reference.id.parse::<u64>().ok())
+  };
+  let Some(id) = id else {
+    return Ok(Json(Vec::new()));
+  };
+  let locale = if req.locale == "pt" { "pt-BR" } else { "en-US" };
+  let key = (id, req.season, locale.to_owned());
+  if let Some(episodes) = app.0.seasons.read().await.get(&key).cloned() {
+    return Ok(Json(episodes));
+  }
+  let episodes = metadata::season(&app.0.client, &token, id, req.season, locale)
+    .await
+    .map_err(ApiError::external)?;
+  app.0.seasons.write().await.insert(key, episodes.clone());
+  Ok(Json(episodes))
 }
 async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<StatusCode> {
   let token = app.0.settings.read().await.tmdb_token();
@@ -667,6 +869,7 @@ async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<St
   let mut previous = app.0.lookup_error.write().await;
   *previous = None;
   drop(previous);
+  *app.0.lookup_report.write().await = LookupReport::default();
   tokio::spawn(async move {
     let queue = {
       let snapshot = app.0.snapshot.read().await;
@@ -678,32 +881,60 @@ async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<St
         .iter()
         .filter_map(|work| {
           let existing = visible.get(work.id.as_str());
-          if existing.is_some()
-            && (req.provider != Provider::Tmdb
-              || work.local_cover
-              || existing.is_some_and(|details| details.poster_url.is_some()))
-          {
+          if existing.is_some_and(|details| {
+            req.provider != Provider::Tmdb
+              || (details.tmdb_reference().is_some()
+                && (work.local_cover || details.poster_url.is_some()))
+          }) {
             return None;
           }
           let title = existing.map_or(&work.title, |details| &details.title);
-          let year = existing.and_then(|details| details.year).or(work.year)?;
+          let year = existing.and_then(|details| details.year).or(work.year);
           let kind = existing.map_or(work.kind, |details| details.kind);
-          Some((work.id.clone(), title.clone(), Some(year), kind.is_series()))
+          let reference = existing
+            .filter(|_| req.provider == Provider::Tmdb)
+            .and_then(|details| details.tmdb_reference());
+          Some((
+            work.id.clone(),
+            title.clone(),
+            work.title.clone(),
+            year,
+            kind.is_series(),
+            reference,
+          ))
         })
         .collect::<Vec<_>>()
     };
-    for (id, title, year, series) in queue {
+    app.0.lookup_report.write().await.total = queue.len();
+    for (id, title, local_title, year, series, reference) in queue {
       let result = async {
-        let found = metadata::search(
-          &app.0.client,
-          req.provider,
-          token.as_deref(),
-          &title,
-          series,
-          metadata::Lookup::Batch,
-        )
-        .await?;
-        if let Some(reference) = metadata::confident(&found, &title, year) {
+        let mut reference = reference;
+        if reference.is_none() {
+          let found = metadata::search(
+            &app.0.client,
+            req.provider,
+            token.as_deref(),
+            &title,
+            series,
+            metadata::Lookup::Batch,
+          )
+          .await?;
+          reference = metadata::confident(&found, &title, year)
+            .or_else(|| metadata::confident(&found, &local_title, year));
+          if reference.is_none() && library::key(&title) != library::key(&local_title) {
+            let found = metadata::search(
+              &app.0.client,
+              req.provider,
+              token.as_deref(),
+              &local_title,
+              series,
+              metadata::Lookup::Batch,
+            )
+            .await?;
+            reference = metadata::confident(&found, &local_title, year);
+          }
+        }
+        if let Some(reference) = reference {
           let details = metadata::details(
             &app.0.client,
             token.as_deref(),
@@ -711,15 +942,34 @@ async fn fill(State(app): State<App>, Json(req): Json<FillRequest>) -> Result<St
             metadata::Lookup::Batch,
           )
           .await?;
-          app.store_details(id, details, false).await?;
+          app.store_details(id.clone(), details, false).await?;
+          return Ok::<_, anyhow::Error>(true);
         }
-        Ok::<_, anyhow::Error>(())
+        Ok(false)
       }
       .await;
-      if let Err(error) = result {
-        *app.0.lookup_error.write().await = Some(format!("{error:#}"));
-        break;
+      let mut report = app.0.lookup_report.write().await;
+      report.done += 1;
+      match result {
+        Ok(true) => report.matched += 1,
+        Ok(false) => report.review.push(id),
+        Err(error) => {
+          report.review.push(id);
+          drop(report);
+          *app.0.lookup_error.write().await = Some(format!("{error:#}"));
+          let limited = error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
+            error
+              .status()
+              .is_none_or(|code| matches!(code.as_u16(), 401 | 403 | 429))
+          }) || error.to_string().contains("maxlag");
+          if limited {
+            break;
+          }
+          tokio::time::sleep(Duration::from_millis(850)).await;
+          continue;
+        }
       }
+      drop(report);
       tokio::time::sleep(Duration::from_millis(850)).await;
     }
     app.0.filling.store(false, Ordering::Relaxed);
@@ -758,6 +1008,7 @@ mod tests {
       poster_url: None,
       letterboxd_url: Some("https://letterboxd.com/film/local/".into()),
       reference: None,
+      tmdb_id: None,
     };
     app.store_details(id.into(), current.clone(), true).await?;
     let match_from_tmdb = Details {
