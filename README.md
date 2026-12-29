@@ -4,11 +4,15 @@ Cinephile is a local Rust catalog for movies, series, documentaries, and docuser
 
 ## Windows setup
 
-1. Run `cinephile-windows-x86_64-setup.exe` from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases). Setup installs for the current user and adds Cinephile to the Start menu and Windows Installed apps. The portable ZIP is available on the same page.
-2. Install [FFmpeg](https://ffmpeg.org/download.html) so Cinephile can run `ffprobe`. On Windows, `winget install --id Gyan.FFmpeg --exact` installs it. Reopen Cinephile afterward, or enter the full path to `ffprobe.exe` in **Settings**.
-3. Open Cinephile from the Start menu. If the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) is unavailable, Cinephile opens [the local library](http://127.0.0.1:8725) in your browser.
-4. In **Settings**, add each library folder using its full path. Give it a label and choose **Active** or **Backup**. A folder marked as a backup is read in place and cached for browsing while it is disconnected.
-5. Install [VLC](https://www.videolan.org/vlc/) or [MPC-HC](https://github.com/clsid2/mpc-hc/releases) if needed. The **Local tools** section accepts custom paths for portable VLC, MPC-HC, and MPC-BE installations.
+Choose a download from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases/latest).
+
+- **Windows installer** `cinephile-windows-x86_64-setup.exe` installs for the current user and adds Cinephile to the Start menu and Windows Installed apps.
+- **Portable executable** `cinephile-windows-x86_64.exe` runs from any writable folder. The portable ZIP includes the same executable and documentation.
+
+1. Install [FFmpeg](https://ffmpeg.org/download.html) so Cinephile can run `ffprobe`. On Windows, `winget install --id Gyan.FFmpeg --exact` installs it. Reopen Cinephile afterward, or enter the full path to `ffprobe.exe` in **Settings**.
+2. Open Cinephile from the Start menu or run the portable executable. If the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) is unavailable, Cinephile opens [the local library](http://127.0.0.1:8725) in your browser.
+3. In **Settings**, add each library folder using its full path. Give it a label and choose **Active** or **Backup**. A folder marked as a backup is read in place and cached for browsing while it is disconnected.
+4. Install [VLC](https://www.videolan.org/vlc/) or [MPC-HC](https://github.com/clsid2/mpc-hc/releases) if needed. The **Local tools** section accepts custom paths for portable VLC, MPC-HC, and MPC-BE installations.
 
 The installer and portable executable share the same local settings and catalog. Close the portable app before switching to the installed copy. Uninstalling the application keeps the catalog and settings. The app listens on the IPv4 loopback address. Choose **System**, **Light**, or **Dark** in Settings. The system option follows your Windows appearance preference.
 

@@ -53,4 +53,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          gh release create $env:GITHUB_REF_NAME --verify-tag --generate-notes --title "Cinephile $env:GITHUB_REF_NAME" ./target/distribution/cinephile-windows-x86_64-setup.exe ./target/distribution/cinephile-windows-x86_64.exe ./target/distribution/cinephile-windows-x86_64.zip
+          $downloads = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME"
+          $notes = Join-Path $env:RUNNER_TEMP 'cinephile-release-notes.md'
+          @"
+          - [Windows installer]($downloads/cinephile-windows-x86_64-setup.exe) adds Cinephile to the Start menu and Windows Installed apps.
+          - [Portable executable]($downloads/cinephile-windows-x86_64.exe) runs directly. The [portable ZIP]($downloads/cinephile-windows-x86_64.zip) includes the same executable and documentation.
+          "@ | Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME --verify-tag --generate-notes --notes-file $notes --title "Cinephile $env:GITHUB_REF_NAME" ./target/distribution/cinephile-windows-x86_64-setup.exe ./target/distribution/cinephile-windows-x86_64.exe ./target/distribution/cinephile-windows-x86_64.zip
