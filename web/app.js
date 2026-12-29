@@ -1,5 +1,6 @@
-import { $, api, badge, button, dialog, formatNumber, getTheme, icon, locale, node, options, poster, run, select, selectControl, setLocale, setTheme, t, toast } from './ui.js';
-import { kinds, sidecarRow, workDialog } from './work.js';
+import { $, api, badge, button, dialog, downloadIndicator, formatNumber, formatSize, getTheme, icon, locale, node, options, poster, refreshDownloadIndicators, run, select, selectControl, setLocale, setTheme, t, toast } from './ui.js';
+import { kinds, workDialog } from './work.js';
+import { sidecarRow } from './tracks.js';
 import { aboutDialog, settingsDialog } from './preferences.js';
 
 let data = { works: [], metadata: {}, sources: [], unmatched: [] };
@@ -9,6 +10,8 @@ let category = 'library';
 let view = localStorage.getItem('cinephile.view') === 'grid' ? 'grid' : 'list';
 let polling = false;
 let libraryReady = false;
+let volumes = [];
+let ancillaryBusy = false;
 
 function textKey(value) { return value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, ''); }
 function details(work) { return data.metadata[work.id]; }
@@ -17,6 +20,7 @@ function title(work) { return details(work)?.title ?? work.title; }
 function year(work) { return details(work)?.year ?? work.year; }
 function files(work) { return work.files.filter((file) => !file.extra); }
 function videoTrack(file) { return file.media?.tracks.find((track) => track.kind === 'video'); }
+function occupied(files) { return files.reduce((total, file) => total + file.file.bytes + file.companions.reduce((sum, item) => sum + item.file.bytes, 0), 0); }
 
 function scopedFiles(work, source, resolution) {
   if (!source && !resolution) return work.files;
@@ -66,13 +70,28 @@ function renderNavigation() {
     row.title = source.path;
     return row;
   }));
+  renderVolumes();
+}
+
+function renderVolumes() {
+  $('#storage').hidden = !volumes.length;
+  $('#volumes').replaceChildren(...volumes.map((volume) => {
+    const used = 100 * volume.used / volume.total;
+    const bar = node('progress', 'drive-progress');
+    bar.max = 100;
+    bar.value = used;
+    bar.setAttribute('aria-label', `${volume.label} · ${t('storageUsed')}`);
+    const row = node('div', 'drive-row', node('div', 'drive-caption', node('strong', '', volume.label), node('small', '', `${formatNumber(used, 1)}%`)),
+      bar, node('small', '', `${formatSize(volume.used)} / ${formatSize(volume.total)}`));
+    return row;
+  }));
 }
 
 function renderFilters() {
   $('#filters').hidden = category === 'unmatched' || !data.works.length;
   options($('#source-filter'), [['', t('allSources')], ...data.sources.map((source, index) => [index, source.label])]);
   options($('#quality-filter'), [['', t('anyResolution')], ...['8K', '4K', '1440p', '1080p', '720p', '576p', '480p', 'SD'].map((value) => [value, value])]);
-  options($('#sort'), [['title', t('sortTitle')], ['year', t('sortNewest')], ['files', t('sortLargest')]]);
+  options($('#sort'), [['title', t('sortTitle')], ['year', t('sortNewest')], ['files', t('sortLargest')], ['size', t('sortSize')]]);
   $('#view-switch').querySelectorAll('button').forEach((element) => element.setAttribute('aria-pressed', String(view === element.dataset.view)));
 }
 
@@ -80,7 +99,15 @@ function renderActivity() {
   const lines = [];
   if (status.scanning) lines.push(t('scanning'));
   if (status.scan_error) lines.push(status.scan_error);
-  if (status.filling) lines.push(t('searching'));
+  const report = status.lookup_report;
+  if (status.filling) lines.push(`${t('searching')}${report?.total ? ` ${report.done}/${report.total}` : ''}`);
+  if (!status.filling && report?.total) {
+    lines.push(`${t('metadataMatched')} · ${report.matched}/${report.total}`);
+    if (report.review.length) lines.push(button(`${t('reviewMatches')} (${report.review.length})`, () => {
+      const works = report.review.map((id) => data.works.find((item) => item.id === id)).filter(Boolean);
+      dialog(t('reviewMatches'), node('div', 'episode-list', ...works.map((work) => button(title(work), () => openWork(work.id), 'episode-row', 'search'))));
+    }, '', 'search'));
+  }
   if (status.lookup_error) lines.push(status.lookup_error);
   if (!status.scanning && data.works.some((work) => work.files.some((file) => file.error?.includes('Could not start ffprobe')))) lines.push(t('ffprobeMissing'));
   const errors = data.sources.flatMap((source) => source.errors || []);
@@ -113,13 +140,15 @@ function card(work, showing) {
   const technical = node('span', 'badges card-quality', best?.resolution ? badge(best.resolution, true) : null,
     mode ? badge(mode) : null, best?.bit_depth > 8 ? badge(`${best.bit_depth}-bit`) : null);
   const element = button('', () => openWork(work.id, showing[0]?.file.path), 'card');
+  const space = formatSize(occupied(showing));
+  const progress = downloadIndicator(showing, data.downloads);
   if (view === 'list') {
     element.append(node('div', 'row-title', poster(work, details(work)), node('div', 'row-copy',
-      node('strong', '', title(work)), node('small', '', [date, episodeCount].filter(Boolean).join(' · ')))),
-    node('span', 'row-type', categoryLabel), technical, node('span', 'row-files', String(showing.length)));
+      node('strong', '', title(work)), node('small', '', [date, episodeCount].filter(Boolean).join(' · ')), progress)),
+    node('span', 'row-type', categoryLabel), technical, node('span', 'row-files', String(showing.length)), node('span', 'row-size', space));
   } else {
     element.append(poster(work, details(work)), node('div', 'card-copy', node('strong', '', title(work)),
-      node('small', '', [date, categoryLabel, episodeCount].filter(Boolean).join(' · ')), technical));
+      node('small', '', [date, categoryLabel, episodeCount, space].filter(Boolean).join(' · ')), technical, progress));
   }
   return element;
 }
@@ -152,12 +181,13 @@ function renderResults() {
   const byTitle = (a, b) => title(a.work).localeCompare(title(b.work), locale);
   const by = $('#sort').value;
   selected.sort((a, b) => by === 'year' ? (year(b.work) || 0) - (year(a.work) || 0) || byTitle(a, b)
-    : by === 'files' ? b.showing.length - a.showing.length || byTitle(a, b) : byTitle(a, b));
+    : by === 'files' ? b.showing.length - a.showing.length || byTitle(a, b)
+      : by === 'size' ? occupied(b.showing) - occupied(a.showing) || byTitle(a, b) : byTitle(a, b));
   const videos = selected.reduce((total, { showing }) => total + showing.length, 0);
   $('#summary').textContent = `${formatNumber(selected.length, 0)} ${t('titles')} · ${formatNumber(videos, 0)} ${t('videos')}`;
   const add = libraryReady && !settings.sources.length;
   const heading = view === 'list' ? node('div', 'list-head', node('span', '', t('title')), node('span', '', t('type')),
-    node('span', '', t('video')), node('span', '', t('files'))) : null;
+    node('span', '', t('video')), node('span', '', t('files')), node('span', '', t('size'))) : null;
   if (heading) heading.setAttribute('aria-hidden', 'true');
   $('#results').replaceChildren(selected.length ? node('div', view, heading, ...selected.map(({ work, showing }) => card(work, showing)))
     : status.scanning ? node('div', 'empty', node('p', '', t('scanning'))) : empty(add));
@@ -179,9 +209,28 @@ function render() {
 }
 
 async function reload() {
+  const currentDownloads = data.downloads;
   [data, settings, status] = await Promise.all([api('library'), api('settings'), api('status')]);
+  data.downloads = currentDownloads;
   libraryReady = true;
   render();
+  refreshAncillary(true);
+}
+
+async function refreshAncillary(storage = false) {
+  if (ancillaryBusy) return;
+  ancillaryBusy = true;
+  try {
+    const [space, progress] = await Promise.all([storage ? api('storage') : Promise.resolve(null), settings.download_url ? api('downloads') : null]);
+    if (space) { volumes = space; renderVolumes(); }
+    if (JSON.stringify(progress) !== JSON.stringify(data.downloads)) {
+      const completed = progress && !progress.unavailable && Object.keys(data.downloads?.files ?? {}).some((path) => !(path in progress.files));
+      data.downloads = progress;
+      refreshDownloadIndicators(progress);
+      if (completed && !status.scanning) await api('scan', {});
+    }
+  } catch { /* The indexed library remains available when a volume or download client is offline. */ }
+  finally { ancillaryBusy = false; }
 }
 
 function openWork(id, selectedPath) {
@@ -263,3 +312,4 @@ document.addEventListener('keydown', (event) => {
 render();
 await poll();
 setInterval(poll, 1800);
+setInterval(refreshAncillary, 15_000);

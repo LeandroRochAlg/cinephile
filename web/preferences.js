@@ -1,4 +1,4 @@
-import { $, api, button, dialog, field, getTheme, input, link, node, run, select, setTheme, t, toast } from './ui.js';
+import { $, api, button, dialog, field, getTheme, icon, input, link, node, run, select, setTheme, t, toast } from './ui.js';
 
 function sourceFields(source, remove) {
   const label = input(source.label);
@@ -24,14 +24,43 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     sourceRows.append(entry.row);
   }
   settings.sources.forEach(add);
-  const theme = select([['system', t('system')], ['light', t('light')], ['dark', t('dark')]], getTheme());
+  const theme = node('fieldset', 'theme-picker', node('legend', '', t('theme')));
+  for (const [mode, glyph] of [['system', 'series'], ['light', 'sun'], ['dark', 'moon']]) {
+    const choice = input(mode, 'radio');
+    choice.name = 'appearance';
+    choice.checked = mode === getTheme();
+    theme.append(node('label', 'theme-choice', choice, icon(glyph), node('span', '', t(mode))));
+  }
   const ffprobe = input(settings.ffprobe);
   const vlc = input(settings.vlc);
   const mpc = input(settings.mpc);
   const token = input('', 'password');
   token.autocomplete = 'off';
   token.placeholder = t(settings.tmdb_configured ? 'configured' : 'optional');
-  const clearToken = input('', 'checkbox');
+  const tokenActions = node('div', 'block token-actions');
+  if (settings.tmdb_saved) {
+    const reveal = button(t('revealToken'), () => window.ipc?.postMessage('token:reveal'), '', 'eye');
+    reveal.disabled = !window.ipc;
+    reveal.title = t(window.ipc ? 'windowsApproval' : 'desktopRevealOnly');
+    const confirmation = node('div', 'block');
+    confirmation.hidden = true;
+    const remove = button(t('removeToken'), () => { confirmation.hidden = false; }, 'text destructive', 'remove');
+    confirmation.append(node('p', 'muted', t('confirmTokenRemoval')), node('div', 'cluster',
+      button(t('removeToken'), async () => {
+        await api('settings/tmdb/remove', {});
+        tokenActions.replaceChildren();
+        token.placeholder = t('optional');
+        await onSaved();
+        toast(t('tokenRemoved'));
+      }, 'destructive', 'remove'), button(t('cancel'), () => { confirmation.hidden = true; }, 'text')));
+    tokenActions.append(node('div', 'cluster', reveal, remove), confirmation);
+  }
+  const downloadUrl = input(settings.download_url, 'url');
+  downloadUrl.placeholder = 'http://127.0.0.1:8080';
+  const downloadUser = input(settings.download_username);
+  const downloadPassword = input('', 'password');
+  downloadPassword.autocomplete = 'off';
+  downloadPassword.placeholder = t(settings.download_password_saved ? 'configured' : 'optional');
   const releaseMode = select([['notify', t('notify')], ['automatic', t('automatic')], ['off', t('off')]], settings.updates);
   const check = button(t('checkUpdate'), async () => {
     await api('updates/check', {});
@@ -41,13 +70,16 @@ export async function settingsDialog(settings, onSaved, onStatus) {
   updateText.id = 'settings-update-status';
   const form = node('form', 'block',
     node('section', 'block', node('h3', '', t('sources')), sourceRows, node('div', 'cluster', button(t('addFolder'), () => add(), '', 'add'))),
-    node('section', 'block', field(t('theme'), theme)),
+    node('section', 'block', theme),
     node('section', 'block', node('h3', '', t('tools')), node('p', 'muted', t('toolsCopy')),
       node('div', 'form-grid', field(`ffprobe · ${t('executable')}`, ffprobe), field(`VLC · ${t('executable')}`, vlc), field(`MPC · ${t('executable')}`, mpc))),
     node('section', 'block', node('h3', '', t('metadata')), node('p', 'muted', t('tmdbCopy')),
       link(t('getTmdbToken'), 'https://developer.themoviedb.org/docs/authentication-application'),
-      field(t('tmdbToken'), token), settings.tmdb_configured ? node('label', 'cluster', clearToken, t('removeToken')) : null),
-    node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText)));
+      field(t('tmdbToken'), token), tokenActions),
+    node('section', 'block', node('h3', '', t('downloads')), node('p', 'muted', t('downloadsCopy')),
+      field(t('downloadUrl'), downloadUrl), node('div', 'form-grid', field(t('downloadUser'), downloadUser), field(t('downloadPassword'), downloadPassword))),
+    node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText),
+      node('p', 'muted', t('githubUpdatesCopy'))));
   const save = node('button', 'primary', t('save'));
   form.append(node('div', 'cluster', save, button(t('cancel'), () => $('#dialog').close(), 'text')));
   form.addEventListener('submit', run(async (event) => {
@@ -55,9 +87,10 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     save.disabled = true;
     try {
       await api('settings', { sources: rows.map((row) => row.read()), ffprobe: ffprobe.value.trim() || null,
-        vlc: vlc.value.trim() || null, mpc: mpc.value.trim() || null, tmdb_token: clearToken.checked ? '' : token.value.trim() || null,
+        vlc: vlc.value.trim() || null, mpc: mpc.value.trim() || null, tmdb_token: token.value.trim() || null,
+        download_url: downloadUrl.value.trim(), download_username: downloadUser.value.trim() || null, download_password: downloadPassword.value || null,
         updates: releaseMode.value });
-      setTheme(theme.value);
+      setTheme(theme.querySelector('input:checked').value);
       $('#dialog').close();
       await onSaved();
       toast(t('saved'));

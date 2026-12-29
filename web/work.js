@@ -1,125 +1,26 @@
-import { $, api, badge, basename, button, dialog, episodeLabel, field, formatNumber, icon, input, languageName, link, node, poster, run, select, t, toast } from './ui.js';
+import { api, basename, button, dialog, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
+import { rate, technical } from './tracks.js';
 
 export const kinds = ['movie', 'series', 'documentary', 'documentary_series'];
 export const kindOptions = () => kinds.map((kind) => [kind, t(`${kind}Single`)]);
 const separate = (values) => values.filter(Boolean).join(' · ');
-const extensions = { subrip: 'SRT', hdmv_pgs_subtitle: 'PGS', dvd_subtitle: 'VobSub', mov_text: 'Timed Text' };
-const codecs = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD', dts: 'DTS', opus: 'Opus', flac: 'FLAC', ...extensions };
-const codec = (name) => codecs[name] || name?.toUpperCase();
-
-function rate(value) {
-  if (!value) return null;
-  const scale = value < 1_000 ? 1 : value < 1_000_000 ? 1_000 : 1_000_000;
-  return `${formatNumber(value / scale)} ${scale === 1 ? 'bps' : scale === 1_000 ? 'kbps' : 'Mbps'}`;
-}
-
-function size(bytes) {
-  const scale = bytes < 1024 ** 2 ? 1024 : bytes < 1024 ** 3 ? 1024 ** 2 : 1024 ** 3;
-  return `${formatNumber(bytes / scale)} ${scale === 1024 ? 'KiB' : scale === 1024 ** 2 ? 'MiB' : 'GiB'}`;
-}
-
 function duration(seconds) {
   if (!seconds) return null;
   const minutes = Math.floor(seconds / 60);
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-function labelLanguage(track) {
-  const language = track.language;
-  return separate([languageName(language), language ? `${language.code} · ${t(language.source)}` : track.language_tag]);
-}
-
-function trackRow(track, originalLanguage) {
-  const audio = track.kind === 'audio';
-  const video = track.kind === 'video';
-  const alternate = audio && !track.dub && !track.original && !track.commentary && !track.visual_impaired
-    && originalLanguage && track.language && originalLanguage.split('-')[0] !== track.language.code.split('-')[0];
-  const codecName = codec(track.codec);
-  const profile = track.profile?.toLowerCase() === codecName?.toLowerCase() ? null : track.profile;
-  const flags = [track.default && t('default'), track.forced && t('forced'), track.hearing_impaired && 'SDH',
-    track.dub && t('dub'), track.original && t('original'), alternate && t('alternate'),
-    track.commentary && t('commentary'), track.visual_impaired && t('visual')].filter(Boolean);
-  return node('div', 'track',
-    node('strong', '', separate([`#${track.index}`, codecName, profile, !video && labelLanguage(track)])),
-    node('small', '', separate([track.title,
-      track.width && track.height && `${track.width} × ${track.height}`, track.frame_rate && `${formatNumber(track.frame_rate)} fps`,
-      track.bit_depth && `${track.bit_depth}-bit`, ...track.hdr, track.color_transfer, track.color_primaries, track.pixel_format,
-      track.channels && `${track.channels} ${t('channels')}`, track.channel_layout, track.sample_rate && `${formatNumber(track.sample_rate / 1000)} kHz`, rate(track.bitrate)])),
-    flags.length ? node('div', 'badges', ...flags.map((flag) => badge(flag))) : null);
-}
-
-export function sidecarRow(entry, sources, originalLanguage) {
-  const ext = basename(entry.file.path).split('.').at(-1)?.toUpperCase();
-  return node('div', 'track',
-    node('strong', '', separate([t('external'), ext, entry.media?.tracks?.length ? null : labelLanguage(entry)])),
-    node('small', '', separate([sources[entry.source]?.source?.label ?? sources[entry.source]?.label,
-      entry.association && `${t('association')} · ${t(entry.association)}`,
-      entry.forced && t('forced'), entry.hearing_impaired && 'SDH'])),
-    node('div', 'filepath', entry.file.path), entry.error ? node('small', '', entry.error) : null,
-    ...((entry.media?.tracks || []).map((track) => trackRow({ ...track, language: track.language ?? entry.language }, originalLanguage))));
-}
-
 function fileFacts(file) {
   const media = file.media;
   const facts = [
     [t('resolution'), media?.tracks.find((track) => track.kind === 'video')?.resolution],
-    [t('container'), basename(file.file.path).split('.').at(-1)?.toUpperCase()],
+    [t('container'), basename(file.file.path).replace(/\.(?:!qb|part|crdownload)$/i, '').split('.').at(-1)?.toUpperCase()],
     [t('duration'), duration(media?.duration)],
     [t('bitrate'), rate(media?.bitrate)],
-    [t('size'), size(file.file.bytes)],
+    [t('size'), formatSize(file.file.bytes)],
   ];
   return node('dl', 'file-facts', ...facts.filter(([, value]) => value).map(([label, value]) =>
     node('div', '', node('dt', '', label), node('dd', '', value))));
-}
-
-function technical(file, sources, originalLanguage, selected, onChange) {
-  const media = file.media;
-  const area = node('div', 'track-inspector');
-  const tablist = node('div', 'track-tabs');
-  tablist.setAttribute('role', 'tablist');
-  tablist.setAttribute('aria-label', t('trackTabs'));
-  const panel = node('section', 'track-panel');
-  panel.id = 'media-track-panel';
-  panel.setAttribute('role', 'tabpanel');
-  const kinds = ['video', 'audio', 'subtitle'];
-  const entries = kinds.map((kind) => {
-    const tracks = media?.tracks.filter((track) => track.kind === kind) || [];
-    const external = file.companions.filter((entry) => kind === 'subtitle' ? entry.subtitle : kind === 'audio' && !entry.subtitle);
-    const control = button('', () => show(kind));
-    control.id = `track-tab-${kind}`;
-    control.setAttribute('role', 'tab');
-    control.setAttribute('aria-controls', panel.id);
-    control.append(icon(kind), node('span', '', t(kind)), node('small', '', String(tracks.length + external.length)));
-    return { kind, control, tracks, external };
-  });
-  function show(kind) {
-    const active = entries.find((entry) => entry.kind === kind);
-    onChange(kind);
-    for (const entry of entries) {
-      const matches = entry === active;
-      entry.control.setAttribute('aria-selected', String(matches));
-      entry.control.tabIndex = matches ? 0 : -1;
-    }
-    panel.setAttribute('aria-labelledby', active.control.id);
-    panel.replaceChildren(active.tracks.length && kind !== 'video' ? node('p', 'track-origin', t('embedded')) : node('span', 'visually-hidden', t(kind)),
-      ...active.tracks.map((track) => trackRow(track, originalLanguage)),
-      ...active.external.map((entry) => sidecarRow(entry, sources, originalLanguage)));
-    if (!active.tracks.length && !active.external.length) panel.append(node('p', 'muted', t(media ? 'noTracks' : 'unknown')));
-  }
-  tablist.append(...entries.map((entry) => entry.control));
-  tablist.addEventListener('keydown', (event) => {
-    const index = entries.findIndex((entry) => entry.control === event.target);
-    const shift = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (index < 0 || shift === 0) return;
-    event.preventDefault();
-    const next = entries[(index + shift + entries.length) % entries.length];
-    show(next.kind);
-    next.control.focus();
-  });
-  show(selected);
-  area.append(tablist, panel);
-  if (!media) area.prepend(node('div', 'notice', t('noProbe'), node('small', '', file.error || '')));
-  return area;
 }
 
 export function workDialog(work, data, settings, refresh, selectedPath) {
@@ -127,11 +28,6 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
   const title = details?.title ?? work.title;
   const year = details?.year ?? work.year;
   const kind = details?.kind ?? work.kind;
-  const fileSelect = select(work.files.map((file) => {
-    const resolution = file.media?.tracks.find((track) => track.kind === 'video')?.resolution;
-    const source = data.sources[file.source];
-    return [file.file.path, separate([file.extra && t('extras'), episodeLabel(file.episode), source.label, t(source.role), resolution, basename(file.file.path)])];
-  }), selectedPath);
   const dataLink = details?.reference?.provider === 'wikidata'
     ? link('Wikidata', `https://www.wikidata.org/wiki/${encodeURIComponent(details.reference.id)}`)
     : details?.reference?.provider === 'tmdb'
@@ -144,24 +40,46 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
       details?.directors.length ? node('p', '', `${t('directors')} · ${details.directors.join(', ')}`) : null,
       node('div', 'cluster resource-links', details?.letterboxd_url ? link(t('letterboxd'), details.letterboxd_url)
         : link(t('searchLetterboxd'), `https://letterboxd.com/search/${encodeURIComponent(year ? `${title} y:${year}` : title)}/`), dataLink),
-      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refresh, fileSelect.value), '', 'search'),
-        button(t('manualEdit'), () => editDialog(work, details, refresh, fileSelect.value), 'text', 'edit'))));
+      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refresh, selectedPath), '', 'search'),
+        button(t('manualEdit'), () => editDialog(work, details, refresh, selectedPath), 'text', 'edit'))));
+  if (work.files.some((file) => file.episode)) {
+    seriesDialog(work, data, settings, hero, title, selectedPath);
+    return;
+  }
+  dialog(title, hero, fileInspector(work, work.files, data, settings, selectedPath));
+}
+
+function videoQuality(file) { return file.media?.tracks.find((track) => track.kind === 'video')?.resolution; }
+
+function fileInspector(work, files, data, settings, selectedPath) {
+  const details = data.metadata[work.id];
+  const edition = (file) => separate([file.extra && t('extras'), data.sources[file.source]?.label,
+    file.extra ? basename(file.file.path) : videoQuality(file), file.partial && t('downloadIncomplete')]);
+  const optionsList = files.map((file) => [file.file.path, edition(file)]);
+  const fileSelect = select(optionsList.map(([path, label]) => [path, optionsList.filter(([, other]) => other === label).length > 1 ? separate([label, basename(path)]) : label]), selectedPath);
   const fileBody = node('div', 'block');
   let activeTrack = 'video';
   const showFile = () => {
-    const file = work.files.find((entry) => entry.file.path === fileSelect.value);
+    const file = files.find((entry) => entry.file.path === fileSelect.value);
     const source = data.sources[file.source];
-    const players = [['vlc', 'openVlc'], ['mpc', 'openMpc'], ['default', 'openDefault']].map(([player, key]) => {
-      const control = button(t(key), async () => {
+    const players = [['vlc', 'VLC'], ['mpc', settings.players.mpc_name || 'MPC']].filter(([player]) => settings.players[player]).map(([player, name]) => {
+      const control = button(name, async () => {
         await api('play', { id: work.id, path: file.file.path, player });
         toast(t('opened'));
-      }, player === 'vlc' ? 'primary' : '', 'play');
-      control.disabled = source.available === false || (player !== 'default' && !settings.players[player]);
-      if (source.available === false) control.title = t('offline');
-      else if (control.disabled) control.title = t('playerUnavailable');
+      }, 'player-button with-icon');
+      const logo = node('img', 'player-logo');
+      logo.src = `/api/player-icon/${player}`;
+      logo.alt = '';
+      logo.addEventListener('error', () => logo.replaceWith(icon('play')), { once: true });
+      control.prepend(logo);
+      control.setAttribute('aria-label', `${t('openWith')} ${name}`);
+      if (source?.available === false) control.title = t('offline');
       return control;
     });
-    fileBody.replaceChildren(node('div', 'cluster', ...players), fileFacts(file),
+    const progress = downloadIndicator([file], data.downloads, (downloading) => {
+      players.forEach((control) => { control.disabled = source?.available === false || downloading; });
+    });
+    fileBody.replaceChildren(progress, players.length ? node('div', 'player-actions', node('span', 'muted', t('openWith')), ...players) : node('small', '', t('noPlayers')), fileFacts(file),
       node('div', 'file-location', node('span', 'filepath', file.file.path), button(t('copyPath'), async () => {
         await navigator.clipboard.writeText(file.file.path);
         toast(t('pathCopied'));
@@ -170,7 +88,73 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
   };
   fileSelect.addEventListener('change', showFile);
   showFile();
-  dialog(title, hero, field(t('chooseFile'), fileSelect), fileBody);
+  return node('section', 'block', files.length > 1 ? field(t('chooseVersion'), fileSelect) : null, fileBody);
+}
+
+function seriesDialog(work, data, settings, hero, title, selectedPath) {
+  const seasons = new Map();
+  const extras = [];
+  for (const file of work.files) {
+    if (!file.episode || file.extra) { extras.push(file); continue; }
+    const { season, numbers } = file.episode;
+    if (!seasons.has(season)) seasons.set(season, new Map());
+    const entries = seasons.get(season);
+    for (const number of numbers) {
+      if (!entries.has(number)) entries.set(number, []);
+      entries.get(number).push(file);
+    }
+  }
+  const numberList = [...seasons.keys()].sort((a, b) => a - b);
+  const selectedFile = work.files.find((file) => file.file.path === selectedPath);
+  const picker = select([...numberList.map((number) => [number, number === 0 ? t('specials') : `${t('season')} ${number}`]),
+    ...(extras.length ? [['extras', t('extras')]] : [])], String(selectedFile?.episode?.season ?? numberList[0]));
+  const results = node('div', 'episode-list');
+  const state = new Map();
+  const episodeName = (number, files, remote) => remote?.title || files.find((file) => file.episode?.numbers.length === 1 && file.episode_title)?.episode_title || `${t('episode')} ${number}`;
+
+  function showSeries() {
+    dialog(title, hero, field(t('season'), picker), results);
+    showSeason();
+  }
+
+  function showSeason() {
+    const key = picker.value;
+    if (key === 'extras') {
+      results.replaceChildren(...extras.map((file) => button(basename(file.file.path), () => {
+        dialog(basename(file.file.path), button(t('backToSeries'), showSeries, 'text', 'back'), fileInspector(work, [file], data, settings));
+      }, 'episode-row')));
+      return;
+    }
+    const season = Number(key);
+    const episodes = [...seasons.get(season)].sort(([a], [b]) => a - b);
+    const remote = state.get(season);
+    const focused = document.activeElement?.dataset.episode;
+    results.replaceChildren(...episodes.map(([number, files]) => {
+      const info = remote?.find((entry) => entry.number === number);
+      const name = episodeName(number, files, info);
+      const code = episodeLabel({ season, numbers: [number] });
+      const row = button('', () => {
+        dialog(name, button(t('backToSeries'), showSeries, 'text', 'back'),
+          node('p', 'work-byline', separate([title, code, info?.air_date])), info?.overview ? node('p', 'episode-overview', info.overview) : null,
+          fileInspector(work, files, data, settings, selectedPath));
+      }, 'episode-row');
+      row.dataset.episode = code;
+      row.append(node('span', 'episode-code', code), node('span', 'episode-name', name),
+        node('span', 'episode-editions', separate([...new Set(files.map(videoQuality).filter(Boolean)), `${files.length} ${t(files.length === 1 ? 'file' : 'files')}`])));
+      return row;
+    }));
+    if (focused) [...results.children].find((row) => row.dataset.episode === focused)?.focus();
+    if (settings.tmdb_configured && !state.has(season)) {
+      state.set(season, []);
+      api('metadata/season', { id: work.id, season, locale }).then((found) => {
+        state.set(season, found);
+        if (picker.value === key && results.isConnected) showSeason();
+      }).catch(() => {});
+    }
+  }
+
+  picker.addEventListener('change', showSeason);
+  showSeries();
 }
 
 function findDialog(work, kind, settings, refresh, selectedPath) {

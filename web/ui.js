@@ -167,6 +167,47 @@ export function formatNumber(value, maximumFractionDigits = 2) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits }).format(value);
 }
 
+export function formatSize(bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const power = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1) : 0;
+  return `${formatNumber(bytes / 1024 ** power, power ? 1 : 0)} ${units[power]}`;
+}
+
+export function downloadFor(file, downloads) {
+  const path = file.file.path.replaceAll('\\', '/').replace(/\.(?:!qb|part|crdownload)$/i, '');
+  return downloads?.files?.[path] ?? downloads?.files?.[path.toLowerCase()] ?? (file.partial ? { percent: null } : null);
+}
+
+const downloadRows = new WeakMap();
+
+function paintDownloadIndicator(element, { files, onChange }, downloads) {
+  const active = files.map((file) => downloadFor(file, downloads)).filter(Boolean);
+  onChange?.(active.length > 0);
+  element.hidden = !active.length;
+  if (!active.length) return;
+  const complete = active.every((file) => Number.isFinite(file.percent) && file.total > 0);
+  const percent = complete ? active.reduce((sum, file) => sum + file.percent * file.total, 0) / active.reduce((sum, file) => sum + file.total, 0) : null;
+  const [label, progress] = element.children;
+  label.textContent = percent === null ? t('downloadIncomplete') : `${t('downloadProgress')} · ${formatNumber(percent, 1)}%`;
+  if (percent !== null) progress.value = percent;
+  else progress.removeAttribute('value');
+}
+
+export function downloadIndicator(files, downloads, onChange) {
+  const progress = node('progress', 'download-progress');
+  progress.max = 100;
+  progress.setAttribute('aria-label', t('downloadProgress'));
+  const row = node('span', 'download-status', node('span'), progress);
+  const indicator = { files, onChange };
+  downloadRows.set(row, indicator);
+  paintDownloadIndicator(row, indicator, downloads);
+  return row;
+}
+
+export function refreshDownloadIndicators(downloads) {
+  document.querySelectorAll('.download-status').forEach((row) => paintDownloadIndicator(row, downloadRows.get(row), downloads));
+}
+
 export function languageName(language) {
   if (!language?.code) return t('unknown');
   try { return new Intl.DisplayNames([locale], { type: 'language' }).of(language.code) || language.code; }
