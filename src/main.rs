@@ -4,6 +4,7 @@ mod catalog;
 mod companions;
 #[cfg(windows)]
 mod desktop;
+mod downloads;
 mod language;
 mod library;
 mod metadata;
@@ -11,7 +12,10 @@ mod player;
 mod probe;
 mod server;
 mod settings;
+mod storage;
 mod updater;
+#[cfg(windows)]
+mod windows_tools;
 
 use anyhow::Context;
 use std::{env, fs, net::Ipv4Addr, path::PathBuf};
@@ -19,6 +23,13 @@ use std::{env, fs, net::Ipv4Addr, path::PathBuf};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
   let args = env::args_os().skip(1).collect::<Vec<_>>();
+  #[cfg(windows)]
+  if args
+    .first()
+    .is_some_and(|arg| arg == "--confirm-token-reveal")
+  {
+    return windows_tools::confirm_elevated_process();
+  }
   if args.first().is_some_and(|arg| arg == "--version") {
     println!("{}", updater::VERSION);
     return Ok(());

@@ -30,8 +30,38 @@ pub struct Settings {
   pub ffprobe: Option<PathBuf>,
   pub vlc: Option<PathBuf>,
   pub mpc: Option<PathBuf>,
+  #[serde(skip_serializing_if = "Option::is_none")]
   pub tmdb_token: Option<String>,
+  pub tmdb_secret: Option<SavedSecret>,
+  pub downloads: Option<DownloadSettings>,
   pub updates: crate::updater::Policy,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct SavedSecret(String);
+
+impl SavedSecret {
+  pub fn new(value: String) -> anyhow::Result<Self> {
+    #[cfg(windows)]
+    return Ok(Self(crate::windows_tools::protect(&value)?));
+    #[cfg(not(windows))]
+    Ok(Self(value))
+  }
+
+  pub fn read(&self) -> anyhow::Result<String> {
+    #[cfg(windows)]
+    return crate::windows_tools::unprotect(&self.0);
+    #[cfg(not(windows))]
+    Ok(self.0.clone())
+  }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct DownloadSettings {
+  pub url: String,
+  pub username: Option<String>,
+  pub password: Option<SavedSecret>,
 }
 
 impl Settings {
@@ -83,11 +113,34 @@ impl Settings {
 
   pub fn tmdb_token(&self) -> Option<String> {
     self
-      .tmdb_token
-      .clone()
+      .saved_tmdb_token()
+      .ok()
+      .flatten()
       .or_else(|| env::var("CINEPHILE_TMDB_TOKEN").ok())
       .map(|token| token.trim().to_owned())
       .filter(|token| !token.is_empty())
+  }
+
+  pub fn saved_tmdb_token(&self) -> anyhow::Result<Option<String>> {
+    self
+      .tmdb_secret
+      .as_ref()
+      .map(SavedSecret::read)
+      .transpose()
+      .map(|secret| secret.or_else(|| self.tmdb_token.clone()))
+  }
+
+  pub fn has_saved_tmdb_token(&self) -> bool {
+    self.tmdb_secret.is_some() || self.tmdb_token.is_some()
+  }
+
+  pub fn set_tmdb_token(&mut self, value: String) -> anyhow::Result<()> {
+    let trimmed = value.trim();
+    self.tmdb_secret = (!trimmed.is_empty())
+      .then(|| SavedSecret::new(trimmed.to_owned()))
+      .transpose()?;
+    self.tmdb_token = None;
+    Ok(())
   }
 }
 

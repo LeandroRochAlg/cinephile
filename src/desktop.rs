@@ -5,6 +5,7 @@ use tao::{
   event::{Event, WindowEvent},
   event_loop::{ControlFlow, EventLoop, EventLoopBuilder},
   platform::run_return::EventLoopExtRunReturn,
+  platform::windows::WindowExtWindows,
   window::{Icon, Theme, Window, WindowBuilder},
 };
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
@@ -12,6 +13,8 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilder
 enum Message {
   Shutdown,
   Theme(Option<Theme>),
+  RevealToken,
+  TokenApproved(Option<String>),
 }
 
 pub struct Desktop {
@@ -56,6 +59,10 @@ impl Desktop {
         if !belongs_to(&request.uri().to_string(), &origin_for_theme) {
           return;
         }
+        if request.body() == "token:reveal" {
+          let _ = proxy.send_event(Message::RevealToken);
+          return;
+        }
         let theme = match request.body().as_str() {
           "theme:light" => Some(Theme::Light),
           "theme:dark" => Some(Theme::Dark),
@@ -76,6 +83,7 @@ impl Desktop {
 
   pub async fn run(mut self, app: App, listener: tokio::net::TcpListener) -> anyhow::Result<()> {
     let proxy = self.events.create_proxy();
+    let reveal_proxy = self.events.create_proxy();
     let shutdown = app.shutdown_signal();
     let router = app.clone().router();
     let server = tokio::spawn(async move {
@@ -85,6 +93,7 @@ impl Desktop {
       let _ = proxy.send_event(Message::Shutdown);
       result
     });
+    let mut revealing = false;
     self.events.run_return(|event, _, control| {
       *control = ControlFlow::Wait;
       match event {
@@ -96,6 +105,28 @@ impl Desktop {
           *control = ControlFlow::Exit;
         }
         Event::UserEvent(Message::Theme(theme)) => self.window.set_theme(theme),
+        Event::UserEvent(Message::RevealToken) if !revealing => {
+          revealing = true;
+          let hwnd = self.window.hwnd();
+          let proxy = reveal_proxy.clone();
+          let app = app.clone();
+          tokio::spawn(async move {
+            let permission =
+              tokio::task::spawn_blocking(move || crate::windows_tools::confirm_reveal(hwnd)).await;
+            let token = if matches!(permission, Ok(Ok(true))) {
+              app.saved_tmdb_token().await
+            } else {
+              None
+            };
+            let _ = proxy.send_event(Message::TokenApproved(token));
+          });
+        }
+        Event::UserEvent(Message::TokenApproved(token)) => {
+          revealing = false;
+          if let Some(token) = token {
+            crate::windows_tools::show_token(self.window.hwnd(), &token);
+          }
+        }
         _ => (),
       }
     });

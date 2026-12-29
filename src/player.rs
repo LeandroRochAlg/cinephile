@@ -18,6 +18,7 @@ pub enum Player {
 pub struct Availability {
   pub vlc: bool,
   pub mpc: bool,
+  pub mpc_name: Option<&'static str>,
 }
 
 fn executable(player: Player, settings: &Settings) -> Option<PathBuf> {
@@ -48,9 +49,33 @@ fn executable(player: Player, settings: &Settings) -> Option<PathBuf> {
 }
 
 pub fn availability(settings: &Settings) -> Availability {
+  let mpc = executable(Player::Mpc, settings).filter(|path| path.is_file());
   Availability {
     vlc: executable(Player::Vlc, settings).is_some_and(|path| path.is_file()),
-    mpc: executable(Player::Mpc, settings).is_some_and(|path| path.is_file()),
+    mpc: mpc.is_some(),
+    mpc_name: mpc.map(|path| {
+      if path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .contains("mpc-be")
+      {
+        "MPC-BE"
+      } else {
+        "MPC-HC"
+      }
+    }),
+  }
+}
+
+pub fn icon(player: Player, settings: &Settings) -> Option<Vec<u8>> {
+  #[cfg(windows)]
+  return crate::windows_tools::application_icon(&executable(player, settings)?).ok();
+  #[cfg(not(windows))]
+  {
+    let _ = (player, settings);
+    None
   }
 }
 
