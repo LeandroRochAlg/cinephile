@@ -1,10 +1,12 @@
 # Cinephile
 
-Cinephile is a local Rust catalog for movies, series, documentaries, and docuseries. It groups copies and episodes across configurable folders, including offline backups. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, or MPC-BE.
+Cinephile is a Windows app for cataloging movies, series, documentaries, and docuseries across local folders and offline backup drives. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, or MPC-BE.
+
+[Download Cinephile for Windows](https://github.com/LeandroRochAlg/cinephile/releases/latest) · [Contribute](CONTRIBUTING.md)
+
+![Cinephile library in grid view with six classic films and two library folders](docs/library.webp)
 
 ## Windows setup
-
-Choose a download from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases/latest).
 
 - **Windows installer** `cinephile-windows-x86_64-setup.exe` installs for the current user and adds Cinephile to the Start menu and Windows Installed apps.
 - **Portable executable** `cinephile-windows-x86_64.exe` runs from any writable folder. The portable ZIP includes the same executable and documentation.
@@ -54,7 +56,9 @@ Build with stable Rust and Cargo. On Windows, the standard MSVC Rust installatio
 
 Run checks with `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`.
 
-The Windows workflow builds the executable on demand. It publishes the Windows executable and ZIP on a `v<version>` tag that matches `Cargo.toml`. Use two spaces for indentation. Keep commit subjects in English and use `type: action to achieve an outcome`.
+Windows CI runs the checks on pull requests and on `main`. The release workflow builds the installer and portable packages on demand. It publishes them on a `v<version>` tag that matches `Cargo.toml`. See [CONTRIBUTING.md](CONTRIBUTING.md) to submit a change.
 
 The [Flagcdn](https://flagcdn.com/) locale images depict the public-domain [Brazilian](https://commons.wikimedia.org/wiki/File:Flag_of_Brazil.svg) and [U.S.](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg) flags.
 Interface icons come from [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) under the [MIT license](web/icons-LICENSE.txt).
+
+The screenshot shows a sample library with public-domain artwork from Wikimedia Commons. [A Trip to the Moon](https://commons.wikimedia.org/wiki/File:Le_Voyage_dans_la_lune.jpg), [The Cabinet of Dr. Caligari](https://commons.wikimedia.org/wiki/File:Das_Cabinet_des_Dr._Caligari.JPG), [The General](https://commons.wikimedia.org/wiki/File:The_General_(1926)_-_Movie_Poster.png), [The Kid](https://commons.wikimedia.org/wiki/File:The_Kid_(1921)_poster.jpg), [Safety Last!](https://commons.wikimedia.org/wiki/File:Safety_last_poster.jpg), [Sherlock Jr.](https://commons.wikimedia.org/wiki/File:Sherlock_jr_poster.jpg).
