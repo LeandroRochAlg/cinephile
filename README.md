@@ -1,16 +1,16 @@
 # Cinephile
 
-Cinephile is a local Rust catalog for movies, series, documentaries, and docuseries. It groups copies and episodes across configurable folders, including offline backups. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, MPC-BE, or the system player.
+Cinephile is a local Rust catalog for movies, series, documentaries, and docuseries. It groups copies and episodes across configurable folders, including offline backups. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, or MPC-BE.
 
 ## Windows setup
 
-1. Download `cinephile-windows-x86_64.zip` from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases) and extract it into a folder you can write to.
+1. Run `cinephile-windows-x86_64-setup.exe` from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases). Setup installs for the current user and adds Cinephile to the Start menu and Windows Installed apps. The portable ZIP is available on the same page.
 2. Install [FFmpeg](https://ffmpeg.org/download.html) so Cinephile can run `ffprobe`. On Windows, `winget install --id Gyan.FFmpeg --exact` installs it. Reopen Cinephile afterward, or enter the full path to `ffprobe.exe` in **Settings**.
-3. Run the Cinephile executable to open its Windows window. If the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) is unavailable, Cinephile opens [the local library](http://127.0.0.1:8725) in your browser.
+3. Open Cinephile from the Start menu. If the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) is unavailable, Cinephile opens [the local library](http://127.0.0.1:8725) in your browser.
 4. In **Settings**, add each library folder using its full path. Give it a label and choose **Active** or **Backup**. A folder marked as a backup is read in place and cached for browsing while it is disconnected.
 5. Install [VLC](https://www.videolan.org/vlc/) or [MPC-HC](https://github.com/clsid2/mpc-hc/releases) if needed. The **Local tools** section accepts custom paths for portable VLC, MPC-HC, and MPC-BE installations.
 
-The executable and interface are packaged together. The app listens on the IPv4 loopback address. Close the Windows window or use **About → Quit Cinephile** to stop it. Choose **System**, **Light**, or **Dark** in Settings. The system option follows your Windows appearance preference.
+The installer and portable executable share the same local settings and catalog. Close the portable app before switching to the installed copy. Uninstalling the application keeps the catalog and settings. The app listens on the IPv4 loopback address. Choose **System**, **Light**, or **Dark** in Settings. The system option follows your Windows appearance preference.
 
 ## Library and metadata
 
