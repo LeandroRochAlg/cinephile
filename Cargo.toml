@@ -20,7 +20,7 @@ sha2 = "0.11"
 tempfile = "3"
 tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "process", "time", "sync", "net", "signal"] }
 unicode-normalization = "0.1"
-walkdir = "2.5"
+walkdir = "3.1"
 whatlang = "0.18"
 
 [target.'cfg(windows)'.dependencies]
