@@ -31,10 +31,15 @@ export function setTheme(mode) {
 
 systemTheme.addEventListener('change', () => applyTheme(getTheme()));
 
+export function displayValues(values) {
+  return values.filter((value) => value != null && value !== false &&
+    !(typeof value === 'string' && /^(null|undefined)$/i.test(value.trim())));
+}
+
 export function node(tag, classname, ...children) {
   const element = document.createElement(tag);
   if (classname) element.className = classname;
-  element.append(...children.filter((child) => child !== null && child !== undefined));
+  element.append(...displayValues(children));
   return element;
 }
 
@@ -76,7 +81,7 @@ export function button(text, action, classname, glyph) {
 }
 
 export function options(element, values, selected = element.value) {
-  element.replaceChildren(...values.map(([value, text]) => new Option(text, value)));
+  element.replaceChildren(...values.map(([value, text]) => new Option(displayValues([text])[0] ?? '', value)));
   if (values.some(([value]) => String(value) === selected)) element.value = selected;
   return element;
 }
@@ -116,7 +121,7 @@ export function dialog(title, ...children) {
   heading.id = 'dialog-title';
   const close = button('', () => host.close(), 'text', 'close');
   close.setAttribute('aria-label', t('close'));
-  $('#dialog-body').replaceChildren(node('div', 'dialog-head', heading, close), ...children);
+  $('#dialog-body').replaceChildren(node('div', 'dialog-head', heading, close), ...displayValues(children));
   if (!host.open) host.showModal();
 }
 

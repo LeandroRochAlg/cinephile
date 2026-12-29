@@ -1,6 +1,6 @@
-import { badge, basename, button, formatNumber, icon, languageName, node, t, toast } from './ui.js';
+import { badge, basename, button, displayValues, formatNumber, icon, languageName, node, t, toast } from './ui.js';
 
-const separate = (values) => values.filter(Boolean).join(' · ');
+const separate = (values) => displayValues(values.filter(Boolean)).join(' · ');
 const codecs = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', aac: 'AAC', ac3: 'Dolby Digital',
   eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD', dts: 'DTS', opus: 'Opus', flac: 'FLAC', subrip: 'SRT',
   hdmv_pgs_subtitle: 'PGS', dvd_subtitle: 'VobSub', mov_text: 'Timed Text' };
@@ -112,12 +112,13 @@ export function technical(file, sources, original, selected, onChange) {
     }
     panel.setAttribute('aria-labelledby', active.control.id);
     const embedded = kind === 'subtitle' ? subtitleRows(active.tracks, original) : active.tracks.map((track) => trackRow(track, original));
-    panel.replaceChildren(
+    panel.replaceChildren(...displayValues([
       embedded.length && kind !== 'video' ? node('h3', 'track-origin', t('embeddedTracks')) : null,
       ...embedded,
       active.external.length ? node('h3', 'track-origin', t('externalTracks')) : null,
       ...active.external.map((entry) => sidecarRow(entry, sources, original)),
-      !active.tracks.length && !active.external.length ? node('p', 'muted', t(media ? 'noTracks' : 'unknown')) : null);
+      !active.tracks.length && !active.external.length ? node('p', 'muted', t(media ? 'noTracks' : 'unknown')) : null,
+    ]));
   }
   tablist.append(...entries.map((entry) => entry.control));
   tablist.addEventListener('keydown', (event) => {

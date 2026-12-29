@@ -1,9 +1,9 @@
-import { api, basename, button, dialog, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
+import { api, basename, button, dialog, displayValues, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
 import { rate, technical } from './tracks.js';
 
 export const kinds = ['movie', 'series', 'documentary', 'documentary_series'];
 export const kindOptions = () => kinds.map((kind) => [kind, t(`${kind}Single`)]);
-const separate = (values) => values.filter(Boolean).join(' · ');
+const separate = (values) => displayValues(values.filter(Boolean)).join(' · ');
 function duration(seconds) {
   if (!seconds) return null;
   const minutes = Math.floor(seconds / 60);
