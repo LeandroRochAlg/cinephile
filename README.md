@@ -1,10 +1,12 @@
 # Cinephile
 
-Cinephile is a local Rust catalog for movies, series, documentaries, and docuseries. It groups copies and episodes across configurable folders, including offline backups. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, or MPC-BE.
+Cinephile is a Windows app for cataloging movies, series, documentaries, and docuseries across local folders and offline backup drives. Browse in English or Brazilian Portuguese and open a selected file in VLC, MPC-HC, or MPC-BE.
+
+[Download Cinephile for Windows](https://github.com/LeandroRochAlg/cinephile/releases/latest) · [Contribute](CONTRIBUTING.md)
+
+![Cinephile library in grid view with six classic films and two library folders](docs/library.webp)
 
 ## Windows setup
-
-Choose a download from [GitHub Releases](https://github.com/LeandroRochAlg/cinephile/releases/latest).
 
 - **Windows installer** `cinephile-windows-x86_64-setup.exe` installs for the current user and adds Cinephile to the Start menu and Windows Installed apps.
 - **Portable executable** `cinephile-windows-x86_64.exe` runs from any writable folder. The portable ZIP includes the same executable and documentation.
@@ -18,16 +20,43 @@ The installer and portable executable share the same local settings and catalog.
 
 ## Library and metadata
 
-- Use **Scan folders** after adding or moving files. Cinephile reads media and sidecars in place and reuses successful probes for unchanged files. It lists featurettes, trailers, and samples with their titles when the folder identifies a parent title.
-- Open a series, choose its season, and open an episode to inspect its available versions. Episode names come from filenames and, for matched series, TMDB season information. Each title shows the combined size of its displayed files and associated sidecars. Windows drive usage appears once per volume, even when multiple library folders use it.
-- Choose a version or episode to see the file path, size, duration, container, aggregate and per-track bitrate, dimensions, codec, frame rate, bit depth, HDR signaling, and audio layout. Fields depend on the container and its streams. Windows supplies the icons of installed VLC and MPC players.
-- The track list distinguishes embedded streams and external files. It records whether a language came from a container tag, a track title, a filename, or a text-subtitle sample. Untagged audio and image subtitles can be undetermined. Dub, commentary, forced subtitle, and accessibility labels depend on track tags and names. Cinephile lists ambiguous companion files under **Unmatched tracks**. Folder and episode associations do not establish timing compatibility with a particular release.
-- Use **Find title** to pick a match from Wikidata or TMDB. **Find title information** prefers an exact title and year. For TMDB, it can also accept a unique exact title within one year or a unique title when the year is unknown. The result includes a review list for uncertain matches. TMDB fills missing artwork and credits while preserving existing edits.
-- TMDB uses an optional [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application), which can be saved in Settings or supplied as `CINEPHILE_TMDB_TOKEN`. Cinephile sends the search title to the selected provider when you request a lookup. Letterboxd links come from Wikidata or [Letterboxd's documented TMDB shortcut](https://letterboxd.com/about/film-data/). Entries without a direct link offer a Letterboxd search.
+### Browse across folders
+
+Add an **Active** source for a folder you use regularly and a **Backup** source for a drive you unplug. Cinephile reads files where they are, groups copies of the same title, and keeps indexed backup entries browsable when their drive is disconnected. Run **Scan folders** after adding or moving files. Successful probes are reused for unchanged files.
+
+Switch between a list and a poster grid, search by title, file name, or director, and filter by source or resolution. Use the sidebar to browse films, series, documentaries, and docuseries. Sort by title, release year, file count, or occupied space. The sidebar shows Windows storage usage, grouping folders that resolve to the same volume.
+
+### Choose a version or episode
+
+Open a title to choose a file by source and resolution. For a series, pick a season and episode, then choose an available version. Cinephile reads episode names from filenames and can fill them from TMDB for matched series. It groups recognizable featurettes, trailers, and samples under their title when the folder identifies it.
+
+Select **VLC**, **MPC-HC**, or **MPC-BE** to play the chosen file. The detail view shows its path and has a **Copy path** action.
+
+![Season picker and episode list for a sample series](docs/series-episodes.webp)
+
+### Inspect video, audio, and subtitles
+
+Open a file's **Video**, **Audio**, or **Subtitles** tab to see its embedded streams and associated external tracks. The file details show size, duration, container, and bitrate. Track details can include resolution, codec, frame rate, bit depth, HDR, audio layout, and sample rate when reported by `ffprobe`.
+
+Cinephile can identify languages from container tags, track titles, filenames, or text-subtitle samples. Dub, commentary, forced subtitle, and accessibility labels depend on track tags and names. Check **Unmatched tracks** for external files Cinephile could not confidently associate. Verify subtitle timing with the version you play.
+
+![File inspector with two versions, a Letterboxd link, and embedded and external subtitle tracks](docs/media-tracks.webp)
+
+### Match titles with TMDB or Wikidata
+
+Use **Find title** to search for a match and confirm the entry yourself. To look up many titles, use **Find title information** and review uncertain matches afterward. Cinephile prefers an exact title and year. TMDB can also match a unique exact title within one year or a unique title when the year is unknown.
+
+Wikidata is available without an account. To use TMDB, enter an [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application) in **Settings → Title information** or set `CINEPHILE_TMDB_TOKEN`. Cinephile sends the search title to the selected provider when you request a lookup. TMDB fills missing artwork and credits while preserving your edits. Use **Edit information** to correct fields or add artwork and links yourself.
+
+![Find title dialog with TMDB selected and The General shown as a candidate match](docs/title-matching.webp)
+
+The title details link to the matched metadata source when one is available. **Open in Letterboxd** uses a saved link, a link from Wikidata, or [Letterboxd's TMDB shortcut](https://letterboxd.com/about/film-data/) for a matched film. Cinephile offers **Search on Letterboxd** when it has no direct link.
 
 ## Download progress
 
-Enable the [qBittorrent Web UI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-5.0)) on a loopback address and enter its URL and credentials in **Settings → Downloads**. Cinephile reads per-file progress for indexed items through that connection. Recognized incomplete filename suffixes, such as `.!qB` and `.part`, show indeterminate progress when a percentage is unavailable. Scan the folders after starting a new file so it appears in the library.
+Enable the [qBittorrent Web UI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-5.0)) on a loopback address. In **Settings → Downloads · qBittorrent**, select **How to connect qBittorrent** for the setup steps available from Cinephile v0.2.2. Enter the Web UI address and credentials, then scan after a new file appears in an indexed folder. Cinephile shows the progress of indexed files in the library and in the file inspector. It shows an indeterminate indicator for recognized incomplete files such as `.!qB` or `.part` when a percentage is unavailable.
+
+![Library list filtered to one source, with active and backup sources in the sidebar and an in-progress qBittorrent file](docs/sources-and-downloads.webp)
 
 ## Updates and data
 
@@ -54,7 +83,9 @@ Build with stable Rust and Cargo. On Windows, the standard MSVC Rust installatio
 
 Run checks with `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`.
 
-The Windows workflow builds the executable on demand. It publishes the Windows executable and ZIP on a `v<version>` tag that matches `Cargo.toml`. Use two spaces for indentation. Keep commit subjects in English and use `type: action to achieve an outcome`.
+Windows CI runs the checks on pull requests and on `main`. The release workflow builds the installer and portable packages on demand. It publishes them on a `v<version>` tag that matches `Cargo.toml`. See [CONTRIBUTING.md](CONTRIBUTING.md) to submit a change.
 
 The [Flagcdn](https://flagcdn.com/) locale images depict the public-domain [Brazilian](https://commons.wikimedia.org/wiki/File:Flag_of_Brazil.svg) and [U.S.](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg) flags.
 Interface icons come from [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) under the [MIT license](web/icons-LICENSE.txt).
+
+The screenshots use a sample library with synthetic media tracks, a simulated qBittorrent transfer, and an example TMDB search result. Film artwork is in the public domain and comes from Wikimedia Commons. [A Trip to the Moon](https://commons.wikimedia.org/wiki/File:Le_Voyage_dans_la_lune.jpg), [The Cabinet of Dr. Caligari](https://commons.wikimedia.org/wiki/File:Das_Cabinet_des_Dr._Caligari.JPG), [The General](https://commons.wikimedia.org/wiki/File:The_General_(1926)_-_Movie_Poster.png), [The Kid](https://commons.wikimedia.org/wiki/File:The_Kid_(1921)_poster.jpg), [Safety Last!](https://commons.wikimedia.org/wiki/File:Safety_last_poster.jpg), [Sherlock Jr.](https://commons.wikimedia.org/wiki/File:Sherlock_jr_poster.jpg).
