@@ -61,6 +61,10 @@ export async function settingsDialog(settings, onSaved, onStatus) {
   const downloadPassword = input('', 'password');
   downloadPassword.autocomplete = 'off';
   downloadPassword.placeholder = t(settings.download_password_saved ? 'configured' : 'optional');
+  const downloadGuide = node('details', 'settings-guide',
+    node('summary', '', icon('info'), node('span', '', t('downloadGuide')), icon('chevron-down', 'guide-chevron')),
+    node('ol', '', ...['downloadGuideEnable', 'downloadGuideAddress', 'downloadGuideLogin', 'downloadGuideConnect']
+      .map((step) => node('li', '', t(step)))));
   const releaseMode = select([['notify', t('notify')], ['automatic', t('automatic')], ['off', t('off')]], settings.updates);
   const check = button(t('checkUpdate'), async () => {
     await api('updates/check', {});
@@ -76,7 +80,7 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     node('section', 'block', node('h3', '', t('metadata')), node('p', 'muted', t('tmdbCopy')),
       link(t('getTmdbToken'), 'https://developer.themoviedb.org/docs/authentication-application'),
       field(t('tmdbToken'), token), tokenActions),
-    node('section', 'block', node('h3', '', t('downloads')), node('p', 'muted', t('downloadsCopy')),
+    node('section', 'block', node('h3', '', t('downloads')), node('p', 'muted', t('downloadsCopy')), downloadGuide,
       field(t('downloadUrl'), downloadUrl), node('div', 'form-grid', field(t('downloadUser'), downloadUser), field(t('downloadPassword'), downloadPassword))),
     node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText),
       node('p', 'muted', t('githubUpdatesCopy'))));
