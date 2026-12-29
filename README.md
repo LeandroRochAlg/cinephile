@@ -15,18 +15,25 @@ The executable and interface are packaged together. The app listens on the IPv4 
 ## Library and metadata
 
 - Use **Scan folders** after adding or moving files. Cinephile reads media and sidecars in place and reuses successful probes for unchanged files. It lists featurettes, trailers, and samples with their titles when the folder identifies a parent title.
-- Choose a version or episode to see the file path, size, duration, container, aggregate and per-track bitrate, dimensions, codec, frame rate, bit depth, HDR signaling, and audio layout. Fields depend on the container and its streams. Cinephile samples frames for HDR10+ when a release name indicates it and shows Dolby Vision profiles when the stream identifies them.
+- Open a series, choose its season, and open an episode to inspect its available versions. Episode names come from filenames and, for matched series, TMDB season information. Each title shows the combined size of its displayed files and associated sidecars. Windows drive usage appears once per volume, even when multiple library folders use it.
+- Choose a version or episode to see the file path, size, duration, container, aggregate and per-track bitrate, dimensions, codec, frame rate, bit depth, HDR signaling, and audio layout. Fields depend on the container and its streams. Windows supplies the icons of installed VLC and MPC players.
 - The track list distinguishes embedded streams and external files. It records whether a language came from a container tag, a track title, a filename, or a text-subtitle sample. Untagged audio and image subtitles can be undetermined. Dub, commentary, forced subtitle, and accessibility labels depend on track tags and names. Cinephile lists ambiguous companion files under **Unmatched tracks**. Folder and episode associations do not establish timing compatibility with a particular release.
-- Use **Find title** to pick a match from Wikidata or TMDB. **Find title information** fills entries with known years when there is one exact title-and-year match. With TMDB selected, it also fills missing posters on titles already matched. Use **Edit information** to correct titles and categories, add a cover URL, or supply a direct Letterboxd link. Artwork is shown when a local `poster`, `cover`, or `folder` image or a provider poster is available.
+- Use **Find title** to pick a match from Wikidata or TMDB. **Find title information** prefers an exact title and year. For TMDB, it can also accept a unique exact title within one year or a unique title when the year is unknown. The result includes a review list for uncertain matches. TMDB fills missing artwork and credits while preserving existing edits.
 - TMDB uses an optional [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application), which can be saved in Settings or supplied as `CINEPHILE_TMDB_TOKEN`. Cinephile sends the search title to the selected provider when you request a lookup. Letterboxd links come from Wikidata or [Letterboxd's documented TMDB shortcut](https://letterboxd.com/about/film-data/). Entries without a direct link offer a Letterboxd search.
+
+## Download progress
+
+Enable the [qBittorrent Web UI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-5.0)) on a loopback address and enter its URL and credentials in **Settings → Downloads**. Cinephile reads per-file progress for indexed items through that connection. Recognized incomplete filename suffixes, such as `.!qB` and `.part`, show indeterminate progress when a percentage is unavailable. Scan the folders after starting a new file so it appears in the library.
 
 ## Updates and data
 
 Release builds check GitHub Releases on startup by default. Choose **Check at startup and ask**, **Install automatically**, or **Off** in Settings. With a newer Windows release available, **Update and restart** downloads and verifies the executable against GitHub's SHA-256 digest before replacing it. Cinephile keeps the previous executable during restart and restores it if the new process fails to launch or exits during startup.
 
-Settings, metadata edits, and the scan cache are stored under `%LOCALAPPDATA%\Cinephile`. Updates replace the executable independently of these files. Back up `settings.json` and `metadata.json` to move the configuration and edits to a new PC. `index.json` can be rebuilt by scanning the same folders. The settings file can contain a TMDB token.
+Settings, metadata edits, and the scan cache are stored under `%LOCALAPPDATA%\Cinephile`. Updates replace the executable independently of these files. Back up `settings.json` and `metadata.json` to move the configuration and edits to a new PC. `index.json` can be rebuilt by scanning the same folders. Windows encrypts saved credentials for the current Windows user. To view a saved TMDB token, use **Show token** in the desktop app and approve the Windows prompt. The prompt asks for consent or administrator credentials according to Windows policy. Re-enter credentials after moving the settings to another PC.
 
 Updates require access to the repository's releases. For a private repository, launch with `CINEPHILE_GITHUB_TOKEN` set to a GitHub token with read access to the repository contents. Manual downloads from private releases require signing in with an account that can access the repository.
+
+GitHub applies [request limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Unauthenticated checks share the IP address budget. The release checker reports when that budget is exhausted.
 
 ## Development
 
