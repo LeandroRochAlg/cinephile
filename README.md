@@ -42,6 +42,14 @@ Cinephile can identify languages from container tags, track titles, filenames, o
 
 ![File inspector with two versions, a Letterboxd link, and embedded and external subtitle tracks](docs/media-tracks.webp)
 
+### Find subtitles with OpenSubtitles
+
+Open **Settings → Subtitle settings** to connect an OpenSubtitles.com account and put your preferred languages in order. Select a video version or episode, then choose **Find subtitles**. Cinephile searches with the selected video's fingerprint and available title information. Results identify file matches and indicate when the edition is unverified.
+
+Save a subtitle alongside the video or open it with VLC or MPC. Cinephile uses its local storage when it cannot write to the video folder. If the video is already playing, copy the saved subtitle path and load it from the player.
+
+![Subtitle search with sample results for The General, showing a file match, release information, and playback actions](docs/subtitle-search.webp)
+
 ### Match titles with TMDB or Wikidata
 
 Use **Find title** to search for a match and confirm the entry yourself. To look up many titles, use **Find title information** and review uncertain matches afterward. Cinephile prefers an exact title and year. TMDB can also match a unique exact title within one year or a unique title when the year is unknown.
@@ -78,6 +86,7 @@ Build with stable Rust and Cargo. On Windows, the standard MSVC Rust installatio
 | `CINEPHILE_PORT` | Use a different loopback port. The default is `8725`. |
 | `CINEPHILE_FFPROBE` | Use a particular `ffprobe` executable. |
 | `CINEPHILE_TMDB_TOKEN` | Supply a TMDB API Read Access Token for lookups. |
+| `CINEPHILE_OPENSUBTITLES_API_KEY` | Supply the Cinephile OpenSubtitles consumer key during a local run or build. Release builds receive the application key from the matching repository secret. Subtitle search and download require signing in to an OpenSubtitles account. |
 | `CINEPHILE_GITHUB_TOKEN` | Give the updater access to a private GitHub repository. |
 | `CINEPHILE_RELEASE_REPOSITORY` | Set the GitHub `owner/repo` update channel at build time. Windows x64 builds without this variable skip release checks. |
 

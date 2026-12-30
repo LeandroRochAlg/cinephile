@@ -134,7 +134,7 @@ export async function api(route, body) {
   } catch { throw new Error(t('connectivity')); }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || `${response.status} ${response.statusText}`);
+    throw new Error(data.error ? t(data.error) : `${response.status} ${response.statusText}`, { cause: data.error });
   }
   return response.headers.get('Content-Type')?.startsWith('application/json') ? response.json() : null;
 }

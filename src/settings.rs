@@ -34,6 +34,7 @@ pub struct Settings {
   pub tmdb_token: Option<String>,
   pub tmdb_secret: Option<SavedSecret>,
   pub downloads: Option<DownloadSettings>,
+  pub subtitles: crate::subtitles::Preferences,
   pub updates: crate::updater::Policy,
 }
 

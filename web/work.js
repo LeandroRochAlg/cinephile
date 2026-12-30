@@ -1,5 +1,6 @@
-import { api, basename, button, dialog, displayValues, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
+import { $, api, basename, button, dialog, displayValues, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
 import { rate, technical } from './tracks.js';
+import { findSubtitles } from './subtitles.js';
 
 export const kinds = ['movie', 'series', 'documentary', 'documentary_series'];
 export const kindOptions = () => kinds.map((kind) => [kind, t(`${kind}Single`)]);
@@ -62,7 +63,8 @@ function fileInspector(work, files, data, settings, selectedPath) {
   const showFile = () => {
     const file = files.find((entry) => entry.file.path === fileSelect.value);
     const source = data.sources[file.source];
-    const players = [['vlc', 'VLC'], ['mpc', settings.players.mpc_name || 'MPC']].filter(([player]) => settings.players[player]).map(([player, name]) => {
+    const availablePlayers = [['vlc', 'VLC'], ['mpc', settings.players.mpc_name || 'MPC']].filter(([player]) => settings.players[player]);
+    const players = availablePlayers.map(([player, name]) => {
       const control = button(name, async () => {
         await api('play', { id: work.id, path: file.file.path, player });
         toast(t('opened'));
@@ -76,15 +78,72 @@ function fileInspector(work, files, data, settings, selectedPath) {
       if (source?.available === false) control.title = t('offline');
       return control;
     });
+    let playable;
+    const sidecarControls = new Set();
+    const playback = ({ file: subtitle }) => {
+      if (!availablePlayers.length) return null;
+      const actions = availablePlayers.map(([player, label]) => {
+        const control = button(label, async () => {
+          await api('play', { id: work.id, path: file.file.path, player, subtitle: subtitle.path });
+          toast(t('opened'));
+        }, '', 'play');
+        control.disabled = !playable;
+        sidecarControls.add(control);
+        return control;
+      });
+      return node('details', 'track-advanced', node('summary', '', t('subtitlePlay')), node('div', 'cluster', ...actions));
+    };
+    const searchButtons = [];
+    const searchAction = () => {
+      const control = button(t('findSubtitles'), (event) => {
+        const origin = event.currentTarget;
+        const heading = $('#dialog-title').textContent;
+        const content = [...$('#dialog-body').children].slice(1);
+        const scrollTop = $('#dialog').scrollTop;
+        let updated;
+        findSubtitles({
+          work, details, file, settings,
+          onSaved: () => {
+            updated = api('library').then((library) => {
+              const updatedFile = library.works.find((entry) => entry.id === work.id)?.files
+                .find((entry) => entry.file.path === file.file.path);
+              if (updatedFile) file.companions = updatedFile.companions;
+            }).catch(() => {});
+          },
+          back: async () => {
+            await updated;
+            dialog(heading, ...content);
+            $('#dialog').scrollTop = scrollTop;
+            if (updated) {
+              activeTrack = 'subtitle';
+              showFile();
+              fileBody.querySelector('.subtitle-find:not(:disabled)')?.focus();
+            } else {
+              origin.focus();
+            }
+          },
+        });
+      }, 'subtitle-find', 'subtitle');
+      searchButtons.push(control);
+      return control;
+    };
+    const search = searchAction();
+    const trackSearch = searchAction();
+    trackSearch.disabled = file.partial || source?.available === false;
     const progress = downloadIndicator([file], data.downloads, (downloading) => {
-      players.forEach((control) => { control.disabled = source?.available === false || downloading; });
+      playable = source?.available !== false && !downloading;
+      [...players, ...searchButtons, ...sidecarControls].forEach((control) => { control.disabled = !playable; });
     });
-    fileBody.replaceChildren(progress, players.length ? node('div', 'player-actions', node('span', 'muted', t('openWith')), ...players) : node('small', '', t('noPlayers')), fileFacts(file),
+    fileBody.replaceChildren(progress, node('div', 'player-actions',
+      players.length ? node('span', 'muted', t('openWith')) : node('small', '', t('noPlayers')), ...players, search), fileFacts(file),
       node('div', 'file-location', node('span', 'filepath', file.file.path), button(t('copyPath'), async () => {
         await navigator.clipboard.writeText(file.file.path);
         toast(t('pathCopied'));
       }, 'text', 'copy')),
-      technical(file, data.sources, details?.original_language, activeTrack, (kind) => { activeTrack = kind; }));
+      technical(file, data.sources, details?.original_language, activeTrack, (kind) => {
+        activeTrack = kind;
+        sidecarControls.clear();
+      }, { findSubtitles: trackSearch, playback }));
   };
   fileSelect.addEventListener('change', showFile);
   showFile();

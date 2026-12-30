@@ -67,7 +67,7 @@ function subtitleRows(tracks, original) {
   return [...groups.values()].map(({ track, copies }) => trackRow(track, original, copies));
 }
 
-export function sidecarRow(entry, sources, original) {
+export function sidecarRow(entry, sources, original, playback) {
   const fileName = basename(entry.file.path);
   const extension = fileName.split('.').at(-1)?.toUpperCase();
   const description = node('small', 'track-description', fileName);
@@ -80,11 +80,12 @@ export function sidecarRow(entry, sources, original) {
     await navigator.clipboard.writeText(entry.file.path);
     toast(t('pathCopied'));
   }, 'text', 'copy')),
+  playback?.(entry),
   entry.error ? node('small', '', entry.error) : null,
   ...((entry.media?.tracks || []).map((track) => trackRow({ ...track, language: track.language ?? entry.language }, original))));
 }
 
-export function technical(file, sources, original, selected, onChange) {
+export function technical(file, sources, original, selected, onChange, { findSubtitles, playback } = {}) {
   const media = file.media;
   const area = node('div', 'track-inspector');
   const tablist = node('div', 'track-tabs');
@@ -113,10 +114,11 @@ export function technical(file, sources, original, selected, onChange) {
     panel.setAttribute('aria-labelledby', active.control.id);
     const embedded = kind === 'subtitle' ? subtitleRows(active.tracks, original) : active.tracks.map((track) => trackRow(track, original));
     panel.replaceChildren(...displayValues([
+      kind === 'subtitle' && findSubtitles ? node('div', 'cluster', findSubtitles) : null,
       embedded.length && kind !== 'video' ? node('h3', 'track-origin', t('embeddedTracks')) : null,
       ...embedded,
       active.external.length ? node('h3', 'track-origin', t('externalTracks')) : null,
-      ...active.external.map((entry) => sidecarRow(entry, sources, original)),
+      ...active.external.map((entry) => sidecarRow(entry, sources, original, kind === 'subtitle' ? playback : null)),
       !active.tracks.length && !active.external.length ? node('p', 'muted', t(media ? 'noTracks' : 'unknown')) : null,
     ]));
   }

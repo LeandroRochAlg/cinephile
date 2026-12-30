@@ -1,10 +1,11 @@
 use crate::{
   catalog::{self, Index, Library},
-  downloads, library,
+  companions::{Association, Companion},
+  downloads, language, library,
   metadata::{self, Candidate, Details, Provider, Reference},
   player::{self, Player},
   settings::{self, DownloadSettings, SavedSecret, Settings, Source},
-  updater,
+  subtitles, updater,
 };
 use axum::{
   Json, Router,
@@ -17,7 +18,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::{
   collections::BTreeMap,
-  path::PathBuf,
+  path::{Path as FilePath, PathBuf},
   sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -43,6 +44,8 @@ struct StateData {
   lookup_report: RwLock<LookupReport>,
   seasons: RwLock<BTreeMap<(u64, u16, String), Vec<metadata::EpisodeDetails>>>,
   downloads: Mutex<Option<(Instant, downloads::Snapshot)>>,
+  subtitles: Mutex<subtitles::Service>,
+  subtitles_configured: bool,
   client: reqwest::Client,
   updates: Mutex<(updater::Status, Option<updater::Update>)>,
   shutdown: Arc<Notify>,
@@ -112,6 +115,8 @@ impl App {
     } else {
       updater::Status::Disabled
     };
+    let subtitles = subtitles::Service::new()?;
+    let subtitles_configured = subtitles.available();
     Ok(Self(Arc::new(StateData {
       path,
       host: host.into(),
@@ -126,6 +131,8 @@ impl App {
       lookup_report: RwLock::new(LookupReport::default()),
       seasons: RwLock::new(BTreeMap::new()),
       downloads: Mutex::new(None),
+      subtitles: Mutex::new(subtitles),
+      subtitles_configured,
       client,
       updates: Mutex::new((status, None)),
       shutdown: Arc::new(Notify::new()),
@@ -245,6 +252,15 @@ impl App {
           )
         }),
       )
+      .route(
+        "/subtitles.js",
+        get(|| async {
+          asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../web/subtitles.js"),
+          )
+        }),
+      )
       .route("/api/library", get(library_data))
       .route("/api/status", get(status))
       .route("/api/scan", post(rescan))
@@ -256,6 +272,11 @@ impl App {
       .route("/api/quit", post(quit))
       .route("/api/cover/{id}", get(cover))
       .route("/api/play", post(play))
+      .route("/api/subtitles/connect", post(connect_subtitles))
+      .route("/api/subtitles/disconnect", post(disconnect_subtitles))
+      .route("/api/subtitles/preferences", post(subtitle_preferences))
+      .route("/api/subtitles/search", post(search_subtitles))
+      .route("/api/subtitles/download", post(download_subtitle))
       .route("/api/metadata/search", post(search))
       .route("/api/metadata/choose", post(choose))
       .route("/api/metadata/edit", post(edit))
@@ -512,6 +533,7 @@ async fn settings_view(State(app): State<App>) -> Json<serde_json::Value> {
         "download_url": settings.downloads.as_ref().map(|value| &value.url),
         "download_username": settings.downloads.as_ref().and_then(|value| value.username.as_deref()),
         "download_password_saved": settings.downloads.as_ref().is_some_and(|value| value.password.is_some()),
+        "subtitles": SubtitleSettingsView::new(app.0.subtitles_configured, &settings.subtitles),
         "players": player::availability(&settings), "updates": settings.updates}),
   )
 }
@@ -692,27 +714,363 @@ struct PlayRequest {
   id: String,
   path: PathBuf,
   player: Player,
+  subtitle: Option<PathBuf>,
+}
+
+fn indexed_file<'a>(
+  library: &'a Library,
+  id: &str,
+  path: &FilePath,
+) -> Result<(&'a catalog::Work, &'a catalog::FileEntry)> {
+  library
+    .works
+    .iter()
+    .find(|work| work.id == id)
+    .and_then(|work| {
+      work
+        .files
+        .iter()
+        .find(|file| file.file.path == path)
+        .map(|file| (work, file))
+    })
+    .ok_or_else(|| ApiError::missing("Video file is not indexed"))
 }
 
 async fn play(State(app): State<App>, Json(req): Json<PlayRequest>) -> Result<StatusCode> {
   let snapshot = app.0.snapshot.read().await;
-  let file = snapshot
-    .1
-    .works
-    .iter()
-    .find(|work| work.id == req.id)
-    .and_then(|work| work.files.iter().find(|file| file.file.path == req.path))
-    .ok_or_else(|| ApiError::missing("Video file is not indexed"))?;
+  let (_, file) = indexed_file(&snapshot.1, &req.id, &req.path)?;
   if file.partial {
     return Err(ApiError::conflict("Wait for the download to finish"));
   }
   let root = snapshot.1.sources[file.source].source.path.clone();
+  let subtitle = req
+    .subtitle
+    .as_ref()
+    .map(|path| {
+      let path = file
+        .subtitle(path)
+        .ok_or_else(|| ApiError::missing("Subtitle is not indexed for this file"))?;
+      catalog::contained_file(&root, path)
+        .or_else(|_| catalog::contained_file(&app.0.path.join("subtitles"), path))
+        .map_err(|_| ApiError::missing("Subtitle file is unavailable"))
+    })
+    .transpose()?;
   drop(snapshot);
   let settings = app.0.settings.read().await.clone();
   let path = catalog::contained_file(&root, &req.path)
     .map_err(|_| ApiError::missing("Video file is unavailable"))?;
-  player::launch(req.player, &settings, &path)?;
+  player::launch(req.player, &settings, &path, subtitle.as_deref())?;
   Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct SubtitleSettingsView {
+  available: bool,
+  username: Option<String>,
+  languages: Vec<String>,
+  prefer_sdh: bool,
+}
+
+impl SubtitleSettingsView {
+  fn new(available: bool, settings: &subtitles::Preferences) -> Self {
+    Self {
+      available,
+      username: settings
+        .account
+        .as_ref()
+        .map(|account| account.username.clone()),
+      languages: settings.languages.clone(),
+      prefer_sdh: settings.prefer_sdh,
+    }
+  }
+}
+
+fn subtitle_error(error: subtitles::Error) -> ApiError {
+  let status = match error {
+    subtitles::Error::Connect | subtitles::Error::Credentials => StatusCode::UNAUTHORIZED,
+    subtitles::Error::Limit => StatusCode::TOO_MANY_REQUESTS,
+    subtitles::Error::Quota => StatusCode::PAYMENT_REQUIRED,
+    subtitles::Error::Removed => StatusCode::NOT_FOUND,
+    _ => StatusCode::BAD_GATEWAY,
+  };
+  ApiError(status, error.code().into())
+}
+
+#[derive(Deserialize)]
+struct SubtitleCredentials {
+  username: String,
+  password: String,
+}
+
+async fn connect_subtitles(
+  State(app): State<App>,
+  Json(req): Json<SubtitleCredentials>,
+) -> Result<Json<SubtitleSettingsView>> {
+  let username = req.username.trim();
+  if username.is_empty()
+    || username.len() > 256
+    || req.password.is_empty()
+    || req.password.len() > 1024
+  {
+    return Err(ApiError::bad("subtitleCredentials"));
+  }
+  let mut service = app.0.subtitles.lock().await;
+  let session = service
+    .login(username, &req.password)
+    .await
+    .map_err(subtitle_error)?;
+  let mut current = app.0.settings.write().await;
+  let mut next = current.clone();
+  next.subtitles.account = Some(subtitles::Account {
+    username: username.into(),
+    password: SavedSecret::new(req.password)?,
+  });
+  settings::save(&app.0.path.join("settings.json"), &next)?;
+  *current = next;
+  service.set_session(Some(session));
+  Ok(Json(SubtitleSettingsView::new(
+    service.available(),
+    &current.subtitles,
+  )))
+}
+
+async fn disconnect_subtitles(
+  State(app): State<App>,
+  Json(_): Json<serde_json::Value>,
+) -> Result<Json<SubtitleSettingsView>> {
+  let mut service = app.0.subtitles.lock().await;
+  let mut current = app.0.settings.write().await;
+  let mut next = current.clone();
+  next.subtitles.account = None;
+  settings::save(&app.0.path.join("settings.json"), &next)?;
+  *current = next;
+  service.set_session(None);
+  Ok(Json(SubtitleSettingsView::new(
+    service.available(),
+    &current.subtitles,
+  )))
+}
+
+#[derive(Deserialize)]
+struct SubtitlePreferenceRequest {
+  languages: Vec<String>,
+  prefer_sdh: bool,
+}
+
+async fn subtitle_preferences(
+  State(app): State<App>,
+  Json(req): Json<SubtitlePreferenceRequest>,
+) -> Result<Json<SubtitleSettingsView>> {
+  if !subtitles::valid_languages(&req.languages) {
+    return Err(ApiError::bad("subtitleLanguageRequired"));
+  }
+  let mut current = app.0.settings.write().await;
+  let mut next = current.clone();
+  next.subtitles.languages = req.languages;
+  next.subtitles.prefer_sdh = req.prefer_sdh;
+  settings::save(&app.0.path.join("settings.json"), &next)?;
+  *current = next;
+  Ok(Json(SubtitleSettingsView::new(
+    app.0.subtitles_configured,
+    &current.subtitles,
+  )))
+}
+
+#[derive(Deserialize)]
+struct SubtitleSearch {
+  id: String,
+  path: PathBuf,
+  locale: String,
+  query: Option<String>,
+  page: Option<u16>,
+}
+
+async fn search_subtitles(
+  State(app): State<App>,
+  Json(req): Json<SubtitleSearch>,
+) -> Result<Json<subtitles::SearchResults>> {
+  let query = req
+    .query
+    .as_deref()
+    .map(str::trim)
+    .filter(|query| !query.is_empty());
+  if query.is_some_and(|query| query.chars().count() < 3 || query.len() > 500) {
+    return Err(ApiError::bad("subtitleQueryLength"));
+  }
+  let details = app.0.details.read().await.get(&req.id).cloned();
+  let (context, root) = {
+    let snapshot = app.0.snapshot.read().await;
+    let (work, file) = indexed_file(&snapshot.1, &req.id, &req.path)?;
+    if file.partial {
+      return Err(ApiError::conflict("downloadIncomplete"));
+    }
+    let kind = details.as_ref().map_or(work.kind, |details| details.kind);
+    let tmdb_id = details
+      .as_ref()
+      .and_then(Details::tmdb_reference)
+      .filter(|reference| reference.series == kind.is_series())
+      .and_then(|reference| reference.id.parse().ok());
+    let context = subtitles::SearchContext {
+      video: file.file.clone(),
+      title: details
+        .as_ref()
+        .map_or_else(|| work.title.clone(), |details| details.title.clone()),
+      filename_title: work.title.clone(),
+      year: details
+        .as_ref()
+        .and_then(|details| details.year)
+        .or(work.year),
+      tmdb_id,
+      episode: file.episode.clone(),
+      series: kind.is_series(),
+      extra: file.extra,
+      fps: file
+        .media
+        .as_ref()
+        .and_then(|media| {
+          media
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::probe::TrackKind::Video)
+        })
+        .and_then(|track| track.frame_rate),
+    };
+    (context, snapshot.1.sources[file.source].source.path.clone())
+  };
+  verify_subtitle_video(&root, &context.video)?;
+  let mut service = app.0.subtitles.lock().await;
+  let preferences = app.0.settings.read().await.subtitles.clone();
+  let languages = preferences.languages(&req.locale);
+  let results = service
+    .search(
+      &preferences,
+      &context,
+      &languages,
+      query,
+      req.page.unwrap_or(1).clamp(1, 5),
+    )
+    .await
+    .map_err(subtitle_error)?;
+  Ok(Json(results))
+}
+
+fn verify_subtitle_video(root: &FilePath, file: &library::LocalFile) -> Result<()> {
+  catalog::contained_file(root, &file.path)
+    .map_err(|_| ApiError::missing("subtitleVideoUnavailable"))?;
+  if !subtitles::current_file(file) {
+    return Err(ApiError::conflict("subtitleVideoChanged"));
+  }
+  Ok(())
+}
+
+#[derive(Deserialize)]
+struct SubtitleDownload {
+  id: String,
+  path: PathBuf,
+  file_id: u64,
+}
+
+#[derive(Serialize)]
+struct SavedSubtitle {
+  path: PathBuf,
+  managed: bool,
+  quota: Option<subtitles::Quota>,
+}
+
+async fn download_subtitle(
+  State(app): State<App>,
+  Json(req): Json<SubtitleDownload>,
+) -> Result<Json<SavedSubtitle>> {
+  let mut service = app.0.subtitles.lock().await;
+  let account = app
+    .0
+    .settings
+    .read()
+    .await
+    .subtitles
+    .account
+    .clone()
+    .ok_or_else(|| subtitle_error(subtitles::Error::Connect))?;
+  let (video, root) = {
+    let snapshot = app.0.snapshot.read().await;
+    let (_, file) = indexed_file(&snapshot.1, &req.id, &req.path)?;
+    if file.partial {
+      return Err(ApiError::conflict("downloadIncomplete"));
+    }
+    (
+      file.file.clone(),
+      snapshot.1.sources[file.source].source.path.clone(),
+    )
+  };
+  verify_subtitle_video(&root, &video)?;
+  let cache = app.0.path.join("subtitles");
+  {
+    let snapshot = app.0.snapshot.read().await;
+    if let Some(saved) = snapshot.0.downloaded_subtitle(&video, req.file_id)
+      && subtitles::current_file(saved)
+      && (catalog::contained_file(&root, &saved.path).is_ok()
+        || catalog::contained_file(&cache, &saved.path).is_ok())
+    {
+      return Ok(Json(SavedSubtitle {
+        path: saved.path.clone(),
+        managed: saved.path.starts_with(&cache),
+        quota: None,
+      }));
+    }
+  }
+  let candidate = service
+    .candidate(&video, req.file_id)
+    .ok_or_else(|| ApiError::conflict("subtitleSearchAgain"))?;
+  let payload = service
+    .download(&account, &candidate)
+    .await
+    .map_err(subtitle_error)?;
+  let _scan_gate = app.0.scan_gate.lock().await;
+  let sources = app.0.settings.read().await.sources.clone();
+  let mut snapshot = app.0.snapshot.write().await;
+  let (_, latest) = indexed_file(&snapshot.1, &req.id, &req.path)?;
+  if latest.file != video || snapshot.1.sources[latest.source].source.path != root {
+    return Err(ApiError::conflict("subtitleVideoChanged"));
+  }
+  verify_subtitle_video(&root, &video)?;
+  let directory = subtitles::subtitle_directory(&video.path, &root)
+    .map_err(|_| ApiError::conflict("subtitleVideoChanged"))?;
+  let saved = match subtitles::store(&video.path, &directory, &candidate, &payload) {
+    Ok(file) => file,
+    Err(_) => {
+      std::fs::create_dir_all(&cache).map_err(|_| ApiError::conflict("subtitleSaveError"))?;
+      subtitles::store(&video.path, &cache, &candidate, &payload)
+        .map_err(|_| ApiError::conflict("subtitleSaveError"))?
+    }
+  };
+  let mut index = snapshot.0.clone();
+  let path = saved.path.clone();
+  index.record_subtitle(
+    video,
+    req.file_id,
+    Companion {
+      language: language::embedded(Some(&candidate.language), None),
+      file: saved,
+      subtitle: true,
+      association: Some(Association::Filename),
+      forced: candidate.forced,
+      hearing_impaired: candidate.hearing_impaired,
+    },
+  );
+  if settings::save(&app.0.path.join("index.json"), &index).is_err() {
+    if let Some(saved) = index.downloaded_subtitle(&latest.file, req.file_id)
+      && subtitles::current_file(saved)
+    {
+      let _ = std::fs::remove_file(&saved.path);
+    }
+    return Err(ApiError::conflict("subtitleSaveError"));
+  }
+  *snapshot = (index.clone(), index.library(&sources));
+  Ok(Json(SavedSubtitle {
+    managed: path.starts_with(&cache),
+    path,
+    quota: Some(payload.quota),
+  }))
 }
 
 #[derive(Deserialize)]

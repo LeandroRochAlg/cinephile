@@ -1,4 +1,5 @@
 import { $, api, button, dialog, field, getTheme, icon, input, link, node, run, select, setTheme, t, toast } from './ui.js';
+import { subtitleSettings } from './subtitles.js';
 
 function sourceFields(source, remove) {
   const label = input(source.label);
@@ -80,6 +81,8 @@ export async function settingsDialog(settings, onSaved, onStatus) {
     node('section', 'block', node('h3', '', t('metadata')), node('p', 'muted', t('tmdbCopy')),
       link(t('getTmdbToken'), 'https://developer.themoviedb.org/docs/authentication-application'),
       field(t('tmdbToken'), token), tokenActions),
+    node('section', 'block', node('h3', '', t('subtitle')), node('div', 'cluster',
+      button(t('subtitleSettings'), () => subtitleSettings(settings, () => dialog(t('settings'), form)), '', 'subtitle'))),
     node('section', 'block', node('h3', '', t('downloads')), node('p', 'muted', t('downloadsCopy')), downloadGuide,
       field(t('downloadUrl'), downloadUrl), node('div', 'form-grid', field(t('downloadUser'), downloadUser), field(t('downloadPassword'), downloadPassword))),
     node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText),
