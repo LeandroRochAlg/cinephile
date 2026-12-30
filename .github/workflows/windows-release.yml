@@ -20,6 +20,8 @@ jobs:
           persist-credentials: false
       - name: Verify and build the Windows executable
         shell: pwsh
+        env:
+          CINEPHILE_OPENSUBTITLES_API_KEY: ${{ secrets.CINEPHILE_OPENSUBTITLES_API_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
