@@ -5,6 +5,7 @@ export let locale = localStorage.getItem('cinephile.locale') || (navigator.langu
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let toastTimer;
 let fieldLabelId = 0;
+let dialogId = 0;
 
 export function setLocale(value) {
   locale = value in messages ? value : 'en';
@@ -115,14 +116,48 @@ export function link(label, href) {
   return anchor;
 }
 
-export function dialog(title, ...children) {
-  const host = $('#dialog');
+export function topDialog() {
+  return [...document.querySelectorAll('.app-dialog[open]')].at(-1);
+}
+
+export function updateDialog(host, title, ...children) {
   const heading = node('h2', '', title);
-  heading.id = 'dialog-title';
+  heading.id = host.getAttribute('aria-labelledby');
   const close = button('', () => host.close(), 'text', 'close');
   close.setAttribute('aria-label', t('close'));
-  $('#dialog-body').replaceChildren(node('div', 'dialog-head', heading, close), ...displayValues(children));
-  if (!host.open) host.showModal();
+  host.replaceChildren(node('div', 'dialog-body', node('div', 'dialog-head', heading, close), ...children));
+  return host;
+}
+
+export function dialog(title, ...children) {
+  const parent = topDialog();
+  const opener = document.activeElement;
+  const host = node('dialog', 'app-dialog');
+  host.setAttribute('aria-labelledby', `dialog-title-${++dialogId}`);
+  const depth = document.querySelectorAll('.app-dialog[open]').length;
+  if (depth) host.classList.add('nested-dialog');
+  host.style.setProperty('--dialog-inset', `${Math.min(depth, 4) * 12}px`);
+  host.style.setProperty('--dialog-width', `${Math.max(520, 856 - depth * 72)}px`);
+  updateDialog(host, title, ...children);
+
+  function outside(event) {
+    const bounds = host.getBoundingClientRect();
+    return event.target === host && (event.clientX < bounds.left || event.clientX >= bounds.right
+      || event.clientY < bounds.top || event.clientY >= bounds.bottom);
+  }
+  let startedOutside = false;
+  host.addEventListener('pointerdown', (event) => { startedOutside = event.button === 0 && outside(event); });
+  host.addEventListener('click', (event) => {
+    if (startedOutside && outside(event) && topDialog() === host) host.close();
+    startedOutside = false;
+  });
+  host.addEventListener('close', () => {
+    host.remove();
+    if (topDialog() === parent && opener?.isConnected) opener.focus({ preventScroll: true });
+  }, { once: true });
+  document.body.append(host);
+  host.showModal();
+  return host;
 }
 
 export async function api(route, body) {
@@ -134,7 +169,7 @@ export async function api(route, body) {
   } catch { throw new Error(t('connectivity')); }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || `${response.status} ${response.statusText}`);
+    throw new Error(data.error ? t(data.error) : `${response.status} ${response.statusText}`, { cause: data.error });
   }
   return response.headers.get('Content-Type')?.startsWith('application/json') ? response.json() : null;
 }

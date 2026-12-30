@@ -1,5 +1,6 @@
 import { api, basename, button, dialog, displayValues, downloadIndicator, episodeLabel, field, formatSize, icon, input, link, locale, node, poster, run, select, t, toast } from './ui.js';
 import { rate, technical } from './tracks.js';
+import { findSubtitles } from './subtitles.js';
 
 export const kinds = ['movie', 'series', 'documentary', 'documentary_series'];
 export const kindOptions = () => kinds.map((kind) => [kind, t(`${kind}Single`)]);
@@ -23,7 +24,7 @@ function fileFacts(file) {
     node('div', '', node('dt', '', label), node('dd', '', value))));
 }
 
-export function workDialog(work, data, settings, refresh, selectedPath) {
+export function workDialog(work, data, settings, refresh, selectedPath, show = dialog) {
   const details = data.metadata[work.id];
   const title = details?.title ?? work.title;
   const year = details?.year ?? work.year;
@@ -34,19 +35,19 @@ export function workDialog(work, data, settings, refresh, selectedPath) {
       ? link('TMDB', `https://www.themoviedb.org/${details.reference.series ? 'tv' : 'movie'}/${encodeURIComponent(details.reference.id)}`)
       : null;
   const hasArtwork = work.local_cover || details?.poster_url;
+  const refreshWork = () => refresh(work.id, selectedPath, host);
   const hero = node('div', hasArtwork ? 'hero has-artwork' : 'hero', hasArtwork ? poster(work, details) : null,
     node('div', 'hero-copy',
       node('p', 'work-byline', separate([t(`${kind}Single`), year && String(year)])),
       details?.directors.length ? node('p', '', `${t('directors')} · ${details.directors.join(', ')}`) : null,
       node('div', 'cluster resource-links', details?.letterboxd_url ? link(t('letterboxd'), details.letterboxd_url)
         : link(t('searchLetterboxd'), `https://letterboxd.com/search/${encodeURIComponent(year ? `${title} y:${year}` : title)}/`), dataLink),
-      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refresh, selectedPath), '', 'search'),
-        button(t('manualEdit'), () => editDialog(work, details, refresh, selectedPath), 'text', 'edit'))));
-  if (work.files.some((file) => file.episode)) {
-    seriesDialog(work, data, settings, hero, title, selectedPath);
-    return;
-  }
-  dialog(title, hero, fileInspector(work, work.files, data, settings, selectedPath));
+      node('div', 'cluster', button(t('findMetadata'), () => findDialog(work, kind, settings, refreshWork), '', 'search'),
+        button(t('manualEdit'), () => editDialog(work, details, refreshWork), 'text', 'edit'))));
+  const host = work.files.some((file) => file.episode)
+    ? seriesDialog(work, data, settings, hero, title, selectedPath, show)
+    : show(title, hero, fileInspector(work, work.files, data, settings, selectedPath));
+  return host;
 }
 
 function videoQuality(file) { return file.media?.tracks.find((track) => track.kind === 'video')?.resolution; }
@@ -62,7 +63,8 @@ function fileInspector(work, files, data, settings, selectedPath) {
   const showFile = () => {
     const file = files.find((entry) => entry.file.path === fileSelect.value);
     const source = data.sources[file.source];
-    const players = [['vlc', 'VLC'], ['mpc', settings.players.mpc_name || 'MPC']].filter(([player]) => settings.players[player]).map(([player, name]) => {
+    const availablePlayers = [['vlc', 'VLC'], ['mpc', settings.players.mpc_name || 'MPC']].filter(([player]) => settings.players[player]);
+    const players = availablePlayers.map(([player, name]) => {
       const control = button(name, async () => {
         await api('play', { id: work.id, path: file.file.path, player });
         toast(t('opened'));
@@ -76,22 +78,76 @@ function fileInspector(work, files, data, settings, selectedPath) {
       if (source?.available === false) control.title = t('offline');
       return control;
     });
+    let playable;
+    const sidecarControls = new Set();
+    const playback = ({ file: subtitle }) => {
+      if (!availablePlayers.length) return null;
+      const actions = availablePlayers.map(([player, label]) => {
+        const control = button(label, async () => {
+          await api('play', { id: work.id, path: file.file.path, player, subtitle: subtitle.path });
+          toast(t('opened'));
+        }, '', 'play');
+        control.disabled = !playable;
+        sidecarControls.add(control);
+        return control;
+      });
+      return node('details', 'track-advanced', node('summary', '', t('subtitlePlay')), node('div', 'cluster', ...actions));
+    };
+    const searchButtons = [];
+    const searchAction = () => {
+      const control = button(t('findSubtitles'), () => {
+        let updated = false;
+        function refreshFile() {
+          if (!updated || !fileBody.isConnected || fileSelect.value !== file.file.path) return;
+          const hadFocus = fileBody.contains(document.activeElement);
+          updated = false;
+          activeTrack = 'subtitle';
+          showFile();
+          if (hadFocus) fileBody.querySelector('#track-tab-subtitle')?.focus({ preventScroll: true });
+        }
+        const host = findSubtitles({
+          work, details, file, settings,
+          onSaved: () => {
+            api('library').then((library) => {
+              const updatedFile = library.works.find((entry) => entry.id === work.id)?.files
+                .find((entry) => entry.file.path === file.file.path);
+              if (updatedFile) {
+                file.companions = updatedFile.companions;
+                updated = true;
+                if (!host.open) refreshFile();
+              }
+            }).catch(() => {});
+          },
+        });
+        host.addEventListener('close', refreshFile, { once: true });
+      }, 'subtitle-find', 'subtitle');
+      searchButtons.push(control);
+      return control;
+    };
+    const search = searchAction();
+    const trackSearch = searchAction();
+    trackSearch.disabled = file.partial || source?.available === false;
     const progress = downloadIndicator([file], data.downloads, (downloading) => {
-      players.forEach((control) => { control.disabled = source?.available === false || downloading; });
+      playable = source?.available !== false && !downloading;
+      [...players, ...searchButtons, ...sidecarControls].forEach((control) => { control.disabled = !playable; });
     });
-    fileBody.replaceChildren(progress, players.length ? node('div', 'player-actions', node('span', 'muted', t('openWith')), ...players) : node('small', '', t('noPlayers')), fileFacts(file),
+    fileBody.replaceChildren(progress, node('div', 'player-actions',
+      players.length ? node('span', 'muted', t('openWith')) : node('small', '', t('noPlayers')), ...players, search), fileFacts(file),
       node('div', 'file-location', node('span', 'filepath', file.file.path), button(t('copyPath'), async () => {
         await navigator.clipboard.writeText(file.file.path);
         toast(t('pathCopied'));
       }, 'text', 'copy')),
-      technical(file, data.sources, details?.original_language, activeTrack, (kind) => { activeTrack = kind; }));
+      technical(file, data.sources, details?.original_language, activeTrack, (kind) => {
+        activeTrack = kind;
+        sidecarControls.clear();
+      }, { findSubtitles: trackSearch, playback }));
   };
   fileSelect.addEventListener('change', showFile);
   showFile();
   return node('section', 'block', files.length > 1 ? field(t('chooseVersion'), fileSelect) : null, fileBody);
 }
 
-function seriesDialog(work, data, settings, hero, title, selectedPath) {
+function seriesDialog(work, data, settings, hero, title, selectedPath, show) {
   const seasons = new Map();
   const extras = [];
   for (const file of work.files) {
@@ -112,16 +168,12 @@ function seriesDialog(work, data, settings, hero, title, selectedPath) {
   const state = new Map();
   const episodeName = (number, files, remote) => remote?.title || files.find((file) => file.episode?.numbers.length === 1 && file.episode_title)?.episode_title || `${t('episode')} ${number}`;
 
-  function showSeries() {
-    dialog(title, hero, field(t('season'), picker), results);
-    showSeason();
-  }
-
   function showSeason() {
     const key = picker.value;
     if (key === 'extras') {
       results.replaceChildren(...extras.map((file) => button(basename(file.file.path), () => {
-        dialog(basename(file.file.path), button(t('backToSeries'), showSeries, 'text', 'back'), fileInspector(work, [file], data, settings));
+        const host = dialog(basename(file.file.path), button(t('backToSeries'), () => host.close(), 'text', 'back'),
+          fileInspector(work, [file], data, settings));
       }, 'episode-row')));
       return;
     }
@@ -134,7 +186,7 @@ function seriesDialog(work, data, settings, hero, title, selectedPath) {
       const name = episodeName(number, files, info);
       const code = episodeLabel({ season, numbers: [number] });
       const row = button('', () => {
-        dialog(name, button(t('backToSeries'), showSeries, 'text', 'back'),
+        const host = dialog(name, button(t('backToSeries'), () => host.close(), 'text', 'back'),
           node('p', 'work-byline', separate([title, code, info?.air_date])), info?.overview ? node('p', 'episode-overview', info.overview) : null,
           fileInspector(work, files, data, settings, selectedPath));
       }, 'episode-row');
@@ -154,10 +206,12 @@ function seriesDialog(work, data, settings, hero, title, selectedPath) {
   }
 
   picker.addEventListener('change', showSeason);
-  showSeries();
+  const host = show(title, hero, field(t('season'), picker), results);
+  showSeason();
+  return host;
 }
 
-function findDialog(work, kind, settings, refresh, selectedPath) {
+function findDialog(work, kind, settings, refresh) {
   const providers = settings.tmdb_configured ? [['tmdb', 'TMDB'], ['wikidata', 'Wikidata']] : [['wikidata', 'Wikidata']];
   const provider = select(providers);
   const title = input(work.title);
@@ -178,7 +232,8 @@ function findDialog(work, kind, settings, refresh, selectedPath) {
           selectMatch.disabled = true;
           try {
             await api('metadata/choose', { id: work.id, reference: item.reference });
-            await refresh(work.id, selectedPath);
+            host.close();
+            await refresh();
           } finally { selectMatch.disabled = false; }
         });
         return node('div', 'track', node('strong', '', separate([item.title, item.year && String(item.year), t(`${item.kind}Single`)])),
@@ -189,10 +244,10 @@ function findDialog(work, kind, settings, refresh, selectedPath) {
       results.replaceChildren(node('p', 'notice', error.message));
     } finally { submit.disabled = false; }
   }));
-  dialog(t('findMetadata'), form, results, button(t('cancel'), () => refresh(work.id, selectedPath), 'text'));
+  const host = dialog(t('findMetadata'), form, results, button(t('cancel'), () => host.close(), 'text'));
 }
 
-function editDialog(work, details, refresh, selectedPath) {
+function editDialog(work, details, refresh) {
   const title = input(details?.title ?? work.title);
   title.required = true;
   const year = input(details?.year ?? work.year, 'number');
@@ -207,7 +262,7 @@ function editDialog(work, details, refresh, selectedPath) {
   const form = node('form', 'block', node('div', 'form-grid', field(t('title'), title), field(t('year'), year), field(t('type'), kind),
     field(t('directors'), directors), field(t('cover'), cover), field(t('letterboxdUrl'), letterboxd)));
   const submit = node('button', 'primary', t('save'));
-  form.append(node('div', 'cluster', submit, button(t('cancel'), () => refresh(work.id, selectedPath), 'text')));
+  form.append(node('div', 'cluster', submit, button(t('cancel'), () => host.close(), 'text')));
   form.addEventListener('submit', run(async (event) => {
     event.preventDefault();
     submit.disabled = true;
@@ -215,9 +270,10 @@ function editDialog(work, details, refresh, selectedPath) {
       await api('metadata/edit', { id: work.id, details: { title: title.value, year: year.value ? Number(year.value) : null,
         kind: kind.value, directors: directors.value.split('\n').map((name) => name.trim()).filter(Boolean),
         poster_url: cover.value || null, letterboxd_url: letterboxd.value || null, original_language: details?.original_language ?? null } });
-      await refresh(work.id, selectedPath);
+      host.close();
+      await refresh();
       toast(t('saved'));
     } finally { submit.disabled = false; }
   }));
-  dialog(t('manualEdit'), form);
+  const host = dialog(t('manualEdit'), form);
 }

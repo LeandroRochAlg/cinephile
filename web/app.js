@@ -1,10 +1,10 @@
-import { $, api, badge, button, dialog, downloadIndicator, formatNumber, formatSize, getTheme, icon, locale, node, options, poster, refreshDownloadIndicators, run, select, selectControl, setLocale, setTheme, t, toast } from './ui.js';
+import { $, api, badge, button, dialog, downloadIndicator, formatNumber, formatSize, getTheme, icon, locale, node, options, poster, refreshDownloadIndicators, run, select, selectControl, setLocale, setTheme, t, toast, topDialog, updateDialog } from './ui.js';
 import { kinds, workDialog } from './work.js';
 import { sidecarRow } from './tracks.js';
 import { aboutDialog, settingsDialog } from './preferences.js';
 
 let data = { works: [], metadata: {}, sources: [], unmatched: [] };
-let settings = { sources: [], players: {} };
+let settings = { sources: [], players: {}, subtitles: { languages: [], available: false } };
 let status = {};
 let category = 'library';
 let view = localStorage.getItem('cinephile.view') === 'grid' ? 'grid' : 'list';
@@ -233,12 +233,14 @@ async function refreshAncillary(storage = false) {
   finally { ancillaryBusy = false; }
 }
 
-function openWork(id, selectedPath) {
+function openWork(id, selectedPath, host) {
   const work = data.works.find((entry) => entry.id === id);
-  if (work) workDialog(work, data, settings, async (workId, path) => {
+  if (host && !host.open) return;
+  const show = host ? (title, ...children) => updateDialog(host, title, ...children) : dialog;
+  if (work) workDialog(work, data, settings, async (workId, path, dialogHost) => {
     await reload();
-    openWork(workId, path);
-  }, selectedPath);
+    openWork(workId, path, dialogHost);
+  }, selectedPath, show);
 }
 
 function openSettings() { return settingsDialog(settings, reload, poll); }
@@ -248,10 +250,10 @@ function fillDialog() {
   const provider = select(providers);
   const start = button(t('fillMetadata'), async () => {
     await api('metadata/fill', { provider: provider.value });
-    $('#dialog').close();
+    host.close();
     await poll();
   }, 'primary', 'search');
-  dialog(t('fillMetadata'), node('div', 'block', node('p', 'muted', t('fillCopy')), node('div', 'cluster', selectControl(provider), start)));
+  const host = dialog(t('fillMetadata'), node('div', 'block', node('p', 'muted', t('fillCopy')), node('div', 'cluster', selectControl(provider), start)));
 }
 
 async function poll() {
@@ -299,12 +301,13 @@ $('#settings').addEventListener('click', run(openSettings));
 $('#about').addEventListener('click', () => aboutDialog(status.version ?? ''));
 $('#scan').addEventListener('click', run(async () => { await api('scan', {}); toast(t('scanStarted')); await poll(); }));
 document.addEventListener('keydown', (event) => {
+  if (topDialog()) return;
   if (event.key === 'Escape' && $('#locale').open) {
     $('#locale').open = false;
     $('#locale summary').focus();
   }
-  if (!$('#dialog').open && ((event.ctrlKey && event.key.toLowerCase() === 'f')
-    || (event.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) {
+  if ((event.ctrlKey && event.key.toLowerCase() === 'f')
+    || (event.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName))) {
     event.preventDefault();
     $('#search').focus();
   }

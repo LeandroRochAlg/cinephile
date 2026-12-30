@@ -13,6 +13,7 @@ mod probe;
 mod server;
 mod settings;
 mod storage;
+mod subtitles;
 mod updater;
 #[cfg(windows)]
 mod windows_tools;

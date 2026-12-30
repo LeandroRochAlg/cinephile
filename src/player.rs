@@ -79,8 +79,14 @@ pub fn icon(player: Player, settings: &Settings) -> Option<Vec<u8>> {
   }
 }
 
-pub fn launch(player: Player, settings: &Settings, path: &Path) -> anyhow::Result<()> {
+pub fn launch(
+  player: Player,
+  settings: &Settings,
+  path: &Path,
+  subtitle: Option<&Path>,
+) -> anyhow::Result<()> {
   if matches!(player, Player::Default) {
+    anyhow::ensure!(subtitle.is_none(), "Choose VLC or MPC to open a subtitle");
     return open::that_detached(path).context("Could not open the default player");
   }
   let executable = executable(player, settings)
@@ -89,8 +95,21 @@ pub fn launch(player: Player, settings: &Settings, path: &Path) -> anyhow::Resul
   if matches!(player, Player::Vlc) {
     command.arg("--");
   }
+  command.arg(path);
+  if let Some(subtitle) = subtitle {
+    match player {
+      Player::Vlc => {
+        let mut option = std::ffi::OsString::from(":sub-file=");
+        option.push(subtitle);
+        command.arg(option);
+      }
+      Player::Mpc => {
+        command.arg("/sub").arg(subtitle);
+      }
+      Player::Default => unreachable!(),
+    }
+  }
   command
-    .arg(path)
     .spawn()
     .context("Could not launch the selected player")?;
   Ok(())

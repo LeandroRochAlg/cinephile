@@ -1,6 +1,6 @@
 [package]
 name = "cinephile"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 description = "A local catalog for movies, series, and their media tracks"
 repository = "https://github.com/LeandroRochAlg/cinephile"

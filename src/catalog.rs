@@ -15,6 +15,15 @@ use tokio::task::JoinSet;
 pub struct Index {
   sources: BTreeMap<PathBuf, SourceIndex>,
   probes: BTreeMap<PathBuf, CachedProbe>,
+  #[serde(default)]
+  downloaded_subtitles: BTreeMap<PathBuf, Vec<DownloadedSubtitle>>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct DownloadedSubtitle {
+  video: LocalFile,
+  file_id: u64,
+  companion: Companion,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -83,7 +92,39 @@ pub struct Sidecar {
   error: Option<String>,
 }
 
+impl FileEntry {
+  pub fn subtitle(&self, path: &Path) -> Option<&Path> {
+    self
+      .companions
+      .iter()
+      .find(|sidecar| sidecar.companion.subtitle && sidecar.companion.file.path == path)
+      .map(|sidecar| sidecar.companion.file.path.as_path())
+  }
+}
+
 impl Index {
+  pub fn downloaded_subtitle(&self, video: &LocalFile, file_id: u64) -> Option<&LocalFile> {
+    self
+      .downloaded_subtitles
+      .get(&video.path)?
+      .iter()
+      .find(|subtitle| subtitle.video == *video && subtitle.file_id == file_id)
+      .map(|subtitle| &subtitle.companion.file)
+  }
+
+  pub fn record_subtitle(&mut self, video: LocalFile, file_id: u64, companion: Companion) {
+    let entries = self
+      .downloaded_subtitles
+      .entry(video.path.clone())
+      .or_default();
+    entries.retain(|entry| entry.video == video && entry.file_id != file_id);
+    entries.push(DownloadedSubtitle {
+      video,
+      file_id,
+      companion,
+    });
+  }
+
   pub async fn scan(self, settings: Settings) -> anyhow::Result<Self> {
     let source_list = settings.sources.clone();
     let mut index = tokio::task::spawn_blocking(move || self.discover(&source_list)).await?;
@@ -188,6 +229,16 @@ impl Index {
         },
       );
     }
+    self.downloaded_subtitles.retain(|video, subtitles| {
+      if self
+        .sources
+        .iter()
+        .any(|(root, source)| source.available && video.starts_with(root))
+      {
+        subtitles.retain(|subtitle| subtitle.companion.file.path.is_file());
+      }
+      !subtitles.is_empty()
+    });
     self
   }
 
@@ -283,13 +334,24 @@ impl Index {
           .map(|video| {
             let (source, index) = file_sources[&video.file.path];
             let probe = self.probes.get(&video.file.path);
-            let companions = index
+            let mut companions: Vec<_> = index
               .linked
               .get(&video.file.path)
               .into_iter()
               .flatten()
               .map(|companion| self.sidecar(companion, source))
               .collect();
+            if let Some(saved) = self.downloaded_subtitles.get(&video.file.path) {
+              for subtitle in saved.iter().filter(|subtitle| subtitle.video == video.file) {
+                let companion = &subtitle.companion;
+                if !companions
+                  .iter()
+                  .any(|entry| entry.companion.file.path == companion.file.path)
+                {
+                  companions.push(self.sidecar(companion, source));
+                }
+              }
+            }
             FileEntry {
               partial: library::partial_path(&video.file.path).is_some(),
               episode_title: library::episode_title(&video.file.path),

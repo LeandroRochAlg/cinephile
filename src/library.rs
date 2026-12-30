@@ -59,6 +59,18 @@ pub struct LocalFile {
   pub modified_ns: Option<u64>,
 }
 
+impl LocalFile {
+  pub fn new(path: PathBuf, bytes: u64, modified: Option<std::time::SystemTime>) -> Self {
+    Self {
+      path,
+      bytes,
+      modified_ns: modified
+        .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+        .and_then(|value| u64::try_from(value.as_nanos()).ok()),
+    }
+  }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Video {
   pub file: LocalFile,
@@ -325,15 +337,7 @@ pub fn discover(root: &Path) -> Inventory {
         continue;
       }
     };
-    let file = LocalFile {
-      path: entry.into_path(),
-      bytes: metadata.len(),
-      modified_ns: metadata
-        .modified()
-        .ok()
-        .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
-        .and_then(|value| u64::try_from(value.as_nanos()).ok()),
-    };
+    let file = LocalFile::new(entry.into_path(), metadata.len(), metadata.modified().ok());
     if video {
       inventory.videos.push(identify(root, file));
     } else {
