@@ -1,4 +1,4 @@
-import { $, api, button, dialog, field, getTheme, icon, input, link, node, run, select, setTheme, t, toast } from './ui.js';
+import { api, button, dialog, field, getTheme, icon, input, link, node, run, select, setTheme, t, toast, topDialog } from './ui.js';
 import { subtitleSettings } from './subtitles.js';
 
 function sourceFields(source, remove) {
@@ -82,13 +82,13 @@ export async function settingsDialog(settings, onSaved, onStatus) {
       link(t('getTmdbToken'), 'https://developer.themoviedb.org/docs/authentication-application'),
       field(t('tmdbToken'), token), tokenActions),
     node('section', 'block', node('h3', '', t('subtitle')), node('div', 'cluster',
-      button(t('subtitleSettings'), () => subtitleSettings(settings, () => dialog(t('settings'), form)), '', 'subtitle'))),
+      button(t('subtitleSettings'), () => subtitleSettings(settings), '', 'subtitle'))),
     node('section', 'block', node('h3', '', t('downloads')), node('p', 'muted', t('downloadsCopy')), downloadGuide,
       field(t('downloadUrl'), downloadUrl), node('div', 'form-grid', field(t('downloadUser'), downloadUser), field(t('downloadPassword'), downloadPassword))),
     node('section', 'block', node('h3', '', t('updates')), field(t('updates'), releaseMode), node('div', 'cluster', check, updateText),
       node('p', 'muted', t('githubUpdatesCopy'))));
   const save = node('button', 'primary', t('save'));
-  form.append(node('div', 'cluster', save, button(t('cancel'), () => $('#dialog').close(), 'text')));
+  form.append(node('div', 'cluster', save, button(t('cancel'), () => host.close(), 'text')));
   form.addEventListener('submit', run(async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -98,12 +98,12 @@ export async function settingsDialog(settings, onSaved, onStatus) {
         download_url: downloadUrl.value.trim(), download_username: downloadUser.value.trim() || null, download_password: downloadPassword.value || null,
         updates: releaseMode.value });
       setTheme(theme.querySelector('input:checked').value);
-      $('#dialog').close();
+      host.close();
       await onSaved();
       toast(t('saved'));
     } finally { save.disabled = false; }
   }));
-  dialog(t('settings'), form);
+  const host = dialog(t('settings'), form);
   if (!rows.length) add();
   const status = await api('status');
   check.disabled = status.update.status === 'disabled';
@@ -111,7 +111,7 @@ export async function settingsDialog(settings, onSaved, onStatus) {
 }
 
 export function aboutDialog(version) {
-  dialog(`${t('about')} Cinephile`, node('div', 'block', node('p', '', t('localAbout')),
+  const host = dialog(`${t('about')} Cinephile`, node('div', 'block', node('p', '', t('localAbout')),
     node('small', '', `v${version}`), node('div', 'cluster', link('GitHub', 'https://github.com/LeandroRochAlg/cinephile'),
       link('Wikidata', 'https://www.wikidata.org/'), link('Letterboxd', 'https://letterboxd.com/')),
     node('p', 'muted', t('tmdbCredit')), link('TMDB', 'https://www.themoviedb.org/'),
@@ -119,6 +119,7 @@ export function aboutDialog(version) {
       button(t('iconsLicense'), async () => {
         const response = await fetch('/icons-LICENSE.txt');
         if (!response.ok) throw new Error(t('connectivity'));
-        dialog(t('iconsLicense'), node('pre', 'license-copy', await response.text()));
+        const license = await response.text();
+        if (topDialog() === host) dialog(t('iconsLicense'), node('pre', 'license-copy', license));
       }, 'text', 'info'))));
 }

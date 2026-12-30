@@ -44,7 +44,7 @@ Cinephile can identify languages from container tags, track titles, filenames, o
 
 ### Find subtitles with OpenSubtitles
 
-Open **Settings → Subtitle settings** to connect an OpenSubtitles.com account with your username and password and put your preferred languages in order. Sign-in is required for search and downloads. Select a video version or episode, then choose **Find subtitles**. Cinephile searches with the selected video's fingerprint and available title information. Results identify file matches and indicate when the edition is unverified.
+Open **Settings → Subtitle settings** to connect an OpenSubtitles.com account with your username and password. Add your preferred languages and drag the handles to reorder them, or use the up and down arrows with a handle focused. Sign-in is required for search and downloads. Select a video version or episode, then choose **Find subtitles**. Cinephile searches with the selected video's fingerprint and available title information. Results identify file matches and indicate when the edition is unverified. Click outside the subtitle dialog to return to the screen underneath it.
 
 Save an SRT, ASS, SSA, or WebVTT subtitle alongside the video or open it with VLC or MPC. Cinephile uses its local storage when it cannot write to the video folder. If the video is already playing, copy the saved subtitle path and load it from the player.
 
