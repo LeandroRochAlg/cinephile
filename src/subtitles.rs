@@ -339,48 +339,40 @@ impl Service {
       params = search.parameters.clone();
       params.insert("page", page.to_string());
     }
-    let mut reply: SearchReply = self
-      .authenticated(account, reqwest::Method::GET, "subtitles", |request| {
-        request.query(&params)
-      })
-      .await?;
-    let mut candidates = rank(
-      reply.data,
-      context,
-      languages,
-      query,
-      preferences.prefer_sdh,
-    );
-    if page == 1 && candidates.is_empty() && query.is_none() {
-      let fallback =
-        if params.remove("tmdb_id").is_some() || params.remove("parent_tmdb_id").is_some() {
-          params.insert("query", context.title.to_lowercase());
-          true
-        } else if hash.is_some()
-          && !context.extra
-          && context
-            .episode
-            .as_ref()
-            .is_none_or(|episode| episode.numbers.len() == 1)
+    let mut searches = vec![params.clone()];
+    if page == 1 && !params.contains_key("moviehash_match") {
+      if params.remove("moviehash").is_some() {
+        searches.push(params.clone());
+      }
+      if params.remove("tmdb_id").is_some() || params.remove("parent_tmdb_id").is_some() {
+        params.insert("query", context.title.to_lowercase());
+        if context.episode.is_none()
+          && let Some(year) = context.year
         {
-          params.remove("moviehash");
-          true
-        } else {
-          false
-        };
-      if fallback {
-        reply = self
-          .authenticated(account, reqwest::Method::GET, "subtitles", |request| {
-            request.query(&params)
-          })
-          .await?;
-        candidates = rank(
-          reply.data,
-          context,
-          languages,
-          query,
-          preferences.prefer_sdh,
-        );
+          params.insert("year", year.to_string());
+        }
+        searches.push(params.clone());
+      }
+    }
+    let mut candidates = Vec::new();
+    let mut total_pages = 0;
+    for search in searches {
+      params = search;
+      let reply: SearchReply = self
+        .authenticated(account, reqwest::Method::GET, "subtitles", |request| {
+          request.query(&params)
+        })
+        .await?;
+      total_pages = reply.total_pages;
+      candidates = rank(
+        reply.data,
+        context,
+        languages,
+        query,
+        preferences.prefer_sdh,
+      );
+      if !candidates.is_empty() {
+        break;
       }
     }
     let mut remembered = existing
@@ -400,7 +392,7 @@ impl Service {
     self.searches.truncate(16);
     Ok(SearchResults {
       candidates,
-      next_page: (page < reply.total_pages && page < 5).then_some(page + 1),
+      next_page: (page < total_pages && page < 5).then_some(page + 1),
     })
   }
 
@@ -421,13 +413,19 @@ impl Service {
         request.json(&serde_json::json!({ "file_id": candidate.file_id }))
       })
       .await?;
+    let url = Url::parse(&download.link).map_err(|_| Error::Provider)?;
     let extension = download
       .file_name
       .as_deref()
       .and_then(subtitle_extension)
+      .or_else(|| {
+        url
+          .path_segments()?
+          .next_back()
+          .and_then(subtitle_extension)
+      })
       .or_else(|| subtitle_extension(&candidate.name))
       .ok_or(Error::Format)?;
-    let url = Url::parse(&download.link).map_err(|_| Error::Provider)?;
     let bytes = match self.fetch_file(url.clone()).await {
       Err(Error::Provider) => self.fetch_file(url).await?,
       result => result?,
@@ -583,7 +581,7 @@ fn rank(
   let mut candidates = Vec::new();
   let local_release = library::key(library::stem(&context.video.path));
   for attributes in results.into_iter().filter_map(|result| result.attributes) {
-    let Some(language) = attributes.language else {
+    let Some(language) = attributes.language.map(|code| code.to_ascii_lowercase()) else {
       continue;
     };
     if !languages.contains(&language) {
@@ -594,15 +592,22 @@ fn rank(
     let feature = attributes.feature_details.unwrap_or_default();
     let fps = attributes.fps.filter(|fps| fps.is_finite() && *fps > 0.0);
     for file in attributes.files.unwrap_or_default() {
-      let (Some(file_id), Some(name)) = (file.file_id, file.file_name) else {
+      let Some(file_id) = file.file_id.filter(|id| *id > 0) else {
         continue;
       };
-      if subtitle_extension(&name).is_none() {
-        continue;
-      }
+      // Search results can contain release labels without a downloadable filename or format.
+      let name = file
+        .file_name
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| {
+          if release.is_empty() {
+            feature.title.clone().unwrap_or_else(|| file_id.to_string())
+          } else {
+            release.clone()
+          }
+        });
       let release_matches = !local_release.is_empty()
-        && (library::key(library::stem(Path::new(&name))) == local_release
-          || release_key(&release) == local_release);
+        && (release_key(&name) == local_release || release_key(&release) == local_release);
       if !matches_context(context, &feature, provider_match, release_matches, query) {
         continue;
       }
@@ -883,13 +888,13 @@ mod tests {
           "files": [{ "file_name": "Unrelated.srt", "file_id": 20 }]
         } },
         { "attributes": {
-          "language": "pt-br", "release": "Example.Film.2004.BluRay", "fps": 23.976,
+          "language": "pt-BR", "fps": 23.976,
           "feature_details": { "title": "Example Film", "tmdb_id": 10 },
-          "files": [{ "file_name": "Unknown.zip", "file_id": 30 }, { "file_name": "Example.srt", "file_id": 31 }]
+          "files": [{ "file_name": "Example.Film.2004.BluRay", "file_id": 31 }]
         } },
         { "attributes": {
           "language": "en", "moviehash_match": true,
-          "files": [{ "file_name": "Example.en.srt", "file_id": 40 }]
+          "files": [{ "file_id": 40 }]
         } }
       ]
     }))?;
@@ -905,6 +910,7 @@ mod tests {
       [40, 31]
     );
     assert!(found[0].evidence == Match::File && found[1].evidence == Match::Release);
+    assert_eq!(found[1].language, "pt-br");
     Ok(())
   }
 

@@ -33,7 +33,9 @@ MPC-HC's implementation is GPLv3. Cinephile is MIT-licensed and can implement th
 ### Download and failure handling
 
 - Read the chosen candidate's `files[].file_id`, then call `POST /download` and fetch the returned temporary URL. The request that issues the URL counts against the quota, so retry the file fetch within its validity when appropriate. The file fetch uses the temporary link without sending the API key or account token to the file host. Persist the usable subtitle rather than the URL and read returned `remaining` and reset values. The API and file host can impose separate request limits. Distinguish exhausted quota, throttling, bad credentials, invalid or removed files, and a successful search with zero results. [Download endpoint](https://ai.opensubtitles.com/api-docs#:~:text=Request%20a%20download%20url%20for%20a%20subtitle), [file-delivery clarification](https://forum.opensubtitles.com/t/download-rate-limit/6415), [rate-limit headers](https://blog.opensubtitles.com/opensubtitles/how-to-build-a-movie-subtitle-finder-cli-with-python-and-the-opensubtitles-api#step-5-stay-within-the-rate-limit)
-- The live language catalog is the only API call checked directly for this research. Authenticated download, application rate limits, and release provisioning need a dedicated Cinephile key for end-to-end validation.
+- The initial investigation checked the live language catalog. Authenticated download and application rate limits remain separate release validation checks.
+
+The authenticated search also returned names without subtitle extensions and mixed-case language codes such as `pt-BR`. Cinephile normalizes the language code for filtering and checks the actual subtitle format at download time. [OpenSubtitles search response example](https://ai.opensubtitles.com/api-docs#:~:text=Find%20subtitle%20for%20a%20video%20file)
 
 ## Cinephile proposal
 
