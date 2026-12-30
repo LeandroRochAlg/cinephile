@@ -48,8 +48,6 @@ Open **Settings → Subtitle settings** to connect an OpenSubtitles.com account 
 
 Save an SRT, ASS, SSA, or WebVTT subtitle alongside the video or open it with VLC or MPC. Cinephile uses its local storage when it cannot write to the video folder. If the video is already playing, copy the saved subtitle path and load it from the player.
 
-![Subtitle search with sample results for The General, showing a file match, release information, and playback actions](docs/subtitle-search.webp)
-
 ### Match titles with TMDB or Wikidata
 
 Use **Find title** to search for a match and confirm the entry yourself. To look up many titles, use **Find title information** and review uncertain matches afterward. Cinephile prefers an exact title and year. TMDB can also match a unique exact title within one year or a unique title when the year is unknown.

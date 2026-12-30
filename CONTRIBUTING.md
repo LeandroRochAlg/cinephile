@@ -14,7 +14,6 @@ Set `CINEPHILE_HOME` to a separate directory and `CINEPHILE_PORT` to an availabl
 
 - Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`.
 - Verify changes in the local app. For interface changes, check English and Brazilian Portuguese, keyboard navigation, and the narrow layout.
-- Update the README and relevant documentation for any changes to user-facing behavior, configuration, or release setup. Refresh screenshots that no longer match the documented flow.
 - Use two spaces for indentation. Keep commits focused and write English commit subjects in the form `type: action to achieve an outcome`.
 - Open a pull request from your fork to `main`. Describe what changed, how you verified it, and link the relevant issue. Include a screenshot for visible changes when it helps a reviewer.
 
